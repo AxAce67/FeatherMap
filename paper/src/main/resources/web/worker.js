@@ -156,6 +156,7 @@ function decodeFar(buf) {
     ground: new Int16Array(N).fill(NONE), water: new Int16Array(N).fill(NONE),
     canopy: new Int16Array(N).fill(NONE), canopyLow: new Int16Array(N).fill(NONE),
     gCol: new Uint8Array(N * 3), wCol: new Uint8Array(N * 3), cCol: new Uint8Array(N * 3), lo: Infinity, hi: -Infinity,
+    gKind: new Array(N).fill(null), cKind: new Array(N).fill(null), biome: new Array(N).fill(null),
   };
   const waterBase = { name: WATER, r: 63, g: 118, b: 228 };
   for (let i = 0; i < N; i++) {
@@ -163,6 +164,7 @@ function decodeFar(buf) {
     if (k === 0) continue;
     const gy = varint() + minY, biome = colours[varint()], depth = varint(), c = varint();
     f.ground[i] = (gy + 1) * 16;
+    f.gKind[i] = kinds[k - 1]; f.biome[i] = biome;
     const g = farColour(kinds[k - 1], biome);
     f.gCol.set(g, i * 3);
     f.lo = Math.min(f.lo, gy); f.hi = Math.max(f.hi, gy + 1);
@@ -178,6 +180,7 @@ function decodeFar(buf) {
       f.canopy[i] = (top + 1) * 16;
       f.canopyLow[i] = (top + 1 - thick) * 16;
       f.cCol.set(farColour(kinds[c - 1], biome), i * 3);
+      f.cKind[i] = kinds[c - 1];
       f.hi = Math.max(f.hi, top + 1);
     }
   }
@@ -221,9 +224,33 @@ function farSurface(tx, tz, sx, sz) {
   return f.water[i] !== -32768 ? f.water[i] : f.ground[i];
 }
 
+// The picture for the top of a far sample and the colour to give it: the tint (or white), like the near view; for
+// water, the colour that makes the picture come out at the mixed colour on average. null: no picture.
+function farTop(kind, biome, rgb) {
+  const tex = atlas && atlas.blocks[kind.name];
+  const slot = tex ? tex.f[UP] : -1;
+  if (slot < 0 || !avg) return null;
+  if (kind.name === WATER) {
+    const c = [0, 1, 2].map(j => rgb[j] * 255 / Math.max(1, avg[slot * 3 + j]));
+    const top = Math.max(255, ...c);
+    return { slot, rgb: c.map(x => x * 255 / top) };
+  }
+  const tint = tex.t[UP];
+  let t = null;
+  if (tint >= 16) t = tint & 0xffffff;
+  else if (tint >= 1 && tint <= 3 && biome) t = biome[tint - 1];
+  return { slot, rgb: t === null ? [255, 255, 255] : [(t >> 16) & 255, (t >> 8) & 255, t & 255] };
+}
+const WATER_KIND = { name: WATER };
+
 function buildFar(tx, tz, f) {
   const m = new Mesh(f.base);
   const NONE = -32768;
+  // A top made of the block's picture, stretched over the 2 by 2 blocks of a sample.
+  const top = (X, H, Z, pic, k, alpha) => {
+    const r = Math.min(255, Math.round(pic.rgb[0] * k)), g = Math.min(255, Math.round(pic.rgb[1] * k)), b = Math.min(255, Math.round(pic.rgb[2] * k));
+    for (const q of faceCorners(UP, [X, H, Z], [X + 32, H, Z + 32])) m.vertex(q[0], q[1], q[2], pic.slot, (q[0] - X) / 2, (q[2] - Z) / 2, r, g, b, alpha);
+  };
   const sides = [[NORTH, 0, -1], [SOUTH, 0, 1], [WEST, -1, 0], [EAST, 1, 0]];
   const quad = (pts, rgb, k) => {
     const r = Math.min(255, Math.round(rgb[0] * k)), g = Math.min(255, Math.round(rgb[1] * k)), b = Math.min(255, Math.round(rgb[2] * k));
@@ -244,7 +271,15 @@ function buildFar(tx, tz, f) {
       shade = Math.max(0.78, Math.min(1.15, 1 + ((h(-1, 0) - h(1, 0)) + (h(0, -1) - h(0, 1))) / 16 * -0.035));
     }
     a[1] = H; b[1] = H;
-    quad(faceCorners(UP, a, b), rgb, shade);
+    const pic = farTop(wet ? WATER_KIND : f.gKind[i], f.biome[i], rgb);
+    if (pic) top(X, H, Z, pic, shade, 249); // just under see-through, so the picture's own gaps never show
+    else quad(faceCorners(UP, a, b), rgb, shade);
+    // The bottom under far water too, so near water next to it shows a bottom when seen at a slant (not the sky).
+    if (wet) {
+      const G = f.ground[i], bottom = farTop(f.gKind[i], f.biome[i], col(f.gCol, i));
+      if (bottom) top(X, G, Z, bottom, 1, 249);
+      else quad(faceCorners(UP, [X, G, Z], [X + 32, G, Z + 32]), col(f.gCol, i), 1);
+    }
     for (const [side, dx, dz] of sides) {
       let n = farSurface(tx, tz, sx + dx, sz + dz);
       if (n === null) n = H - 64; // unknown: a short wall, hidden by the neighbour once it loads
@@ -252,18 +287,21 @@ function buildFar(tx, tz, f) {
       quad(faceCorners(side, [X, n, Z], [X + 32, H, Z + 32]), rgb, SHADE[side] * (wet ? 0.9 : 0.8));
     }
     // Tree tops: a slab of leaves floating over the ground.
-    const top = f.canopy[i];
-    if (top === NONE) continue;
+    const up = f.canopy[i];
+    if (up === NONE) continue;
     const low = f.canopyLow[i], leaf = col(f.cCol, i);
-    quad(faceCorners(UP, [X, top, Z], [X + 32, top, Z + 32]), leaf, 1);
+    // Leaves keep their gaps, so the darker underside shows through like in the game.
+    const lpic = farTop(f.cKind[i], f.biome[i], leaf);
+    if (lpic) top(X, up, Z, lpic, 1, 255);
+    else quad(faceCorners(UP, [X, up, Z], [X + 32, up, Z + 32]), leaf, 1);
     quad(faceCorners(DOWN, [X, low, Z], [X + 32, low, Z + 32]), leaf, SHADE[DOWN]);
     for (const [side, dx, dz] of sides) {
       const nb = farAt(tx, tz, sx + dx, sz + dz);
       const nTop = nb ? nb[0].canopy[nb[1]] : NONE, nLow = nb ? nb[0].canopyLow[nb[1]] : NONE;
       const k = SHADE[side] * 0.9;
-      if (nTop === NONE) { quad(faceCorners(side, [X, low, Z], [X + 32, top, Z + 32]), leaf, k); continue; }
-      if (nTop < top) quad(faceCorners(side, [X, Math.max(low, nTop), Z], [X + 32, top, Z + 32]), leaf, k);
-      if (nLow > low) quad(faceCorners(side, [X, low, Z], [X + 32, Math.min(top, nLow), Z + 32]), leaf, k);
+      if (nTop === NONE) { quad(faceCorners(side, [X, low, Z], [X + 32, up, Z + 32]), leaf, k); continue; }
+      if (nTop < up) quad(faceCorners(side, [X, Math.max(low, nTop), Z], [X + 32, up, Z + 32]), leaf, k);
+      if (nLow > low) quad(faceCorners(side, [X, low, Z], [X + 32, Math.min(up, nLow), Z + 32]), leaf, k);
     }
   }
   return m.done();
