@@ -11,7 +11,7 @@ const WATER = 'minecraft:water';
 const SOURCE = 16 * 8 / 9; // height of still water's surface, in sixteenths
 // How much water hides what is behind it (of 255), by how deep it is: shallow water shows the bottom, deep water
 // hardly at all, as in the game. Below 250, so the page uses this rather than the picture's own.
-const waterAlpha = depth => Math.min(245, 140 + depth * 12);
+const waterAlpha = depth => Math.min(248, 185 + depth * 9);
 
 let world = null;
 let atlas = null;   // { size, blocks: { name: { f: [6 slots], t: [6 tints] } } } or null: plain colours
