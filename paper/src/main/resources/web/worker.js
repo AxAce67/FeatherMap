@@ -9,6 +9,7 @@ const DIRS = [[0, 1, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0
 const NO_TEXTURE = 4095;
 const WATER = 'minecraft:water';
 const SOURCE = 16 * 8 / 9; // height of still water's surface, in sixteenths
+const WATER_ALPHA = 215; // how much water hides what is behind it (of 255)
 
 let world = null;
 let atlas = null;   // { size, blocks: { name: { f: [6 slots], t: [6 tints] } } } or null: plain colours
@@ -164,11 +165,10 @@ function decodeFar(buf) {
     f.gCol.set(g, i * 3);
     f.lo = Math.min(f.lo, gy); f.hi = Math.max(f.hi, gy + 1);
     if (depth > 0) {
-      // Shallow water shows the bottom; deeper water is darker and bluer.
+      // The same mix as the near view: the water picture at its see-through amount (215 of 255) over the bottom.
       f.water[i] = (gy + depth) * 16 + 14;
-      const w = farColour(waterBase, biome).map(x => x * 0.7 + 60);
-      const t = Math.min(1, 0.45 + depth / 12), dark = 1 - Math.min(depth, 40) / 40 * 0.2;
-      for (let j = 0; j < 3; j++) f.wCol[i * 3 + j] = Math.min(255, (g[j] * (1 - t) + w[j] * t) * dark);
+      const w = farColour(waterBase, biome), t = WATER_ALPHA / 255;
+      for (let j = 0; j < 3; j++) f.wCol[i * 3 + j] = Math.min(255, w[j] * t + g[j] * (1 - t));
       f.hi = Math.max(f.hi, gy + depth + 1);
     }
     if (c > 0) {
@@ -585,7 +585,7 @@ function waterCell(t, m, x, y, z, c) {
   const hc = full ? [16, 16, 16, 16]
     : [cornerHeight(t, x, y, z, -1, -1), cornerHeight(t, x, y, z, -1, 1), cornerHeight(t, x, y, z, 1, 1), cornerHeight(t, x, y, z, 1, -1)];
   const X = x * 16, Y = y * 16, Z = z * 16;
-  const put = (px, py, pz, u, v, f) => m.vertex(px, py, pz, slot, u, v, Math.round(r * f), Math.round(g * f), Math.round(b * f), 215);
+  const put = (px, py, pz, u, v, f) => m.vertex(px, py, pz, slot, u, v, Math.round(r * f), Math.round(g * f), Math.round(b * f), WATER_ALPHA);
   if (!full && !(above !== null && above !== UNKNOWN && above.full)) {
     put(X, Y + hc[0], Z, 0, 0, 1); put(X, Y + hc[1], Z + 16, 0, 16, 1);
     put(X + 16, Y + hc[2], Z + 16, 16, 16, 1); put(X + 16, Y + hc[3], Z, 16, 0, 1);

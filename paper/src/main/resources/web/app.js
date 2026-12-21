@@ -10,7 +10,7 @@ document.documentElement.lang = ja ? 'ja' : 'en';
 
 const $ = id => document.getElementById(id);
 const canvas = $('map');
-const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
 const touch = matchMedia('(pointer: coarse)').matches;
 const SKY = [0.875, 0.906, 0.933];
 
@@ -349,7 +349,8 @@ function frame(now) {
   const ex = cam.x + eye[0], ez = cam.z + eye[2];
   const dist = t => Math.hypot((t.tx + 0.5) * S - ex, (t.tz + 0.5) * S - ez);
   gl.enable(gl.BLEND);
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  // Keep the picture itself opaque, so the page behind never shows through water.
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
   gl.depthMask(false);
   gl.uniform1f(loc.uCut, 0.02);
   for (const t of ready.filter(t => t.clear).sort((a, b) => dist(b) - dist(a))) draw(t, t.clear);
@@ -579,7 +580,7 @@ function averages(img) {
     let r = 0, gg = 0, b = 0, n = 0;
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       const o = ((y0 + y) * img.width + x0 + x) * 4;
-      if (px[o + 3] < 128) continue;
+      if (px[o + 3] === 0) continue; // water is half see-through everywhere: count it too
       r += px[o]; gg += px[o + 1]; b += px[o + 2]; n++;
     }
     if (n) { out[s * 3] = r / n; out[s * 3 + 1] = gg / n; out[s * 3 + 2] = b / n; }
