@@ -15,8 +15,9 @@ import java.util.zip.GZIPOutputStream;
  * The format is described in docs/設計.md.
  *
  * <p>A column keeps everything from its top down to the first block that hides what is below it, and further down to
- * the lowest neighbouring column inside the tile, so cliff faces are complete. Columns on the tile's edge go a few
- * blocks deeper because their outer neighbour is unknown; the browser fills anything lower with the bottom block.
+ * the lowest neighbouring column inside the tile, so cliff faces are complete. Below that, it keeps blocks that touch
+ * air reached by daylight (ravines, overhangs, cave mouths); solid ground in between is sent as {@link Kind#HIDDEN}.
+ * Dark caves are left out. Columns on the tile's edge go a few blocks deeper because their outer neighbour is unknown.
  */
 public final class TileBuilder {
 
@@ -24,7 +25,7 @@ public final class TileBuilder {
     /** Extra depth for columns on the tile's edge. */
     static final int EDGE_DEPTH = 6;
     /** Bump when the format changes; old tiles on disk are then made again. */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
     private static final byte[] MAGIC = {'S', 'K', 'A', '0' + VERSION};
 
     private final int minY;
@@ -74,8 +75,13 @@ public final class TileBuilder {
                 if (z < SIZE - 1) bottom = Math.min(bottom, floor[i + SIZE]);
                 if (x == 0 || z == 0 || x == SIZE - 1 || z == SIZE - 1) bottom = Math.min(bottom, floor[i] - EDGE_DEPTH);
                 bottom = Math.max(bottom, minY);
-                List<Run> runs = runs(source, x, z, top[i], bottom);
-                out.add(runs.isEmpty() ? Column.EMPTY : new Column(bottom, runs));
+                // Deeper blocks that daylight reaches from the side.
+                int lit = bottom;
+                for (int y = bottom - 1; y >= minY; y--) {
+                    if (source.kind(x, y, z) != null && touchesDaylight(source, x, y, z)) lit = y;
+                }
+                List<Run> runs = runs(source, x, z, top[i], bottom, lit);
+                out.add(runs.isEmpty() ? Column.EMPTY : new Column(lit, runs));
             }
         }
         return out;
@@ -90,19 +96,34 @@ public final class TileBuilder {
         return minY;
     }
 
-    private static List<Run> runs(TileSource source, int x, int z, int top, int bottom) {
+    /** True if any neighbour inside the tile is open (air, water, leaves...) and lit by daylight. */
+    private static boolean touchesDaylight(TileSource source, int x, int y, int z) {
+        return open(source, x, y + 1, z) || open(source, x, y - 1, z)
+                || (x > 0 && open(source, x - 1, y, z)) || (x < SIZE - 1 && open(source, x + 1, y, z))
+                || (z > 0 && open(source, x, y, z - 1)) || (z < SIZE - 1 && open(source, x, y, z + 1));
+    }
+
+    private static boolean open(TileSource source, int x, int y, int z) {
+        if (source.skyLight(x, y, z) == 0) return false;
+        Kind k = source.kind(x, y, z);
+        return k == null || !k.hidesBelow();
+    }
+
+    /** Runs from top down to {@code lit}; below {@code bottom}, blocks not next to daylight are sent as hidden ground. */
+    private static List<Run> runs(TileSource source, int x, int z, int top, int bottom, int lit) {
         List<Run> runs = new ArrayList<>(4);
         Kind current = null;
         int start = 0;
-        for (int y = top; y >= bottom; y--) {
+        for (int y = top; y >= lit; y--) {
             Kind k = source.kind(x, y, z);
+            if (k != null && y < bottom && !touchesDaylight(source, x, y, z)) k = Kind.HIDDEN;
             if (k != current) {
                 if (current != null) runs.add(new Run(start, start - y, current));
                 current = k;
                 start = y;
             }
         }
-        if (current != null) runs.add(new Run(start, start - bottom + 1, current));
+        if (current != null) runs.add(new Run(start, start - lit + 1, current));
         return runs;
     }
 

@@ -11,4 +11,9 @@ public interface TileSource {
 
     /** The biome at this height in the column, such as "minecraft:plains"; grass, leaves and water take its colours. */
     String biome(int x, int y, int z);
+
+    /** Daylight at this spot, 0 (dark) to 15. Blocks next to lit air are seen from outside: ravines, overhangs. */
+    default int skyLight(int x, int y, int z) {
+        return 0;
+    }
 }

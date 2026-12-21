@@ -81,7 +81,7 @@ final class Tiles {
             CompletableFuture<Stored> f = copyChunks(world, tx, tz).thenApplyAsync(snaps -> {
                 if (snaps == null) return null;
                 long start = System.nanoTime();
-                byte[] bytes = new TileBuilder(world.getMinHeight()).build(tx, tz, source(snaps));
+                byte[] bytes = new TileBuilder(world.getMinHeight()).build(tx, tz, source(snaps, world.getMinHeight(), world.getMaxHeight()));
                 packNanos.addAndGet(System.nanoTime() - start);
                 made.incrementAndGet();
                 return write(file, bytes);
@@ -175,12 +175,21 @@ final class Tiles {
         } while (System.nanoTime() < end);
     }
 
-    private TileSource source(ChunkSnapshot[] snaps) {
+    private TileSource source(ChunkSnapshot[] snaps, int minY, int maxY) {
         return new TileSource() {
             @Override
             public Kind kind(int x, int y, int z) {
                 ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
-                return s == null ? null : kinds.of(s.getBlockData(x & 15, y, z & 15));
+                if (s == null || y < minY || y >= maxY) return null;
+                return kinds.of(s.getBlockData(x & 15, y, z & 15));
+            }
+
+            @Override
+            public int skyLight(int x, int y, int z) {
+                ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
+                if (s == null || y < minY) return 0;
+                if (y >= maxY) return 15;
+                return s.getBlockSkyLight(x & 15, y, z & 15);
             }
 
             @Override

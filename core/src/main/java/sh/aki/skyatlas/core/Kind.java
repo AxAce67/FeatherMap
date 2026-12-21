@@ -19,6 +19,9 @@ public record Kind(String name, int rgb, int shape, int height) {
     /** Grass, flowers, torches and other small things: drawn as a small cross. */
     public static final int PLANT = 3;
 
+    /** Solid ground that cannot be seen from outside: sent so the browser knows it is there, never drawn. */
+    public static final Kind HIDDEN = new Kind("skyatlas:hidden", 0, BOX, 16);
+
     public Kind {
         if (shape < BOX || shape > PLANT) throw new IllegalArgumentException("shape " + shape);
         if (height < 0 || height > 16) throw new IllegalArgumentException("height " + height);

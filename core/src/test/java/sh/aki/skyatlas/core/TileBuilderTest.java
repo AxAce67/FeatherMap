@@ -96,6 +96,39 @@ class TileBuilderTest {
     }
 
     @Test
+    void wallsUnderARoofShowWhereDaylightReaches() {
+        // Column (10,10): roof at 72, solid 60..71 except a lit pocket at 65 next door (x = 11), ground at 59.
+        TileSource roof = new TileSource() {
+            @Override
+            public Kind kind(int x, int y, int z) {
+                if (x == 11 && z == 10) return y <= 59 || y == 72 ? STONE : null;
+                return y <= 72 ? STONE : null;
+            }
+
+            @Override
+            public int top(int x, int z) {
+                return 72;
+            }
+
+            @Override
+            public String biome(int x, int y, int z) {
+                return "minecraft:plains";
+            }
+
+            @Override
+            public int skyLight(int x, int y, int z) {
+                return x == 11 && z == 10 && y == 65 ? 12 : y > 72 ? 15 : 0;
+            }
+        };
+        var col = new TileBuilder(-64).columns(roof).get(10 * 32 + 10);
+        assertEquals(List.of(
+                new TileBuilder.Run(72, 1, STONE),
+                new TileBuilder.Run(71, 6, Kind.HIDDEN),
+                new TileBuilder.Run(65, 1, STONE)), col.runs());
+        assertEquals(65, col.bottom());
+    }
+
+    @Test
     void emptyColumnsStayEmpty() {
         var cols = new TileBuilder(-64).columns(new Terrain(flat(-100), -100, -100));
         assertTrue(cols.stream().allMatch(c -> c.runs().isEmpty()));
@@ -105,7 +138,7 @@ class TileBuilderTest {
     void packedTileReadsBack() throws IOException {
         byte[] packed = new TileBuilder(-64).build(3, -2, new Terrain(flat(50), 62, -100));
         try (var in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(packed)))) {
-            assertArrayEquals(new byte[] {'S', 'K', 'A', '3'}, in.readNBytes(4));
+            assertArrayEquals(new byte[] {'S', 'K', 'A', '4'}, in.readNBytes(4));
             assertEquals(3, in.readInt());
             assertEquals(-2, in.readInt());
             assertEquals(-64, in.readShort());

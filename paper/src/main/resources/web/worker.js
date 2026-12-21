@@ -4,6 +4,7 @@
 const S = 32;
 const BOX = 0, CLEAR = 1, LEAVES = 2, PLANT = 3;
 const WATERY = /kelp|seagrass|coral(?!_block)|sea_pickle/;
+const TOPSOIL = /^minecraft:(grass_block|podzol|mycelium|dirt_path|snow_block|snow)$/;
 const UNKNOWN = -1; // below what the server sent: treated as solid ground
 const SIDES = ['up', 'down', 'north', 'south', 'east', 'west'];
 const UP = 0, DOWN = 1, NORTH = 2;
@@ -70,7 +71,7 @@ async function load(w, tx, tz) {
 
 function decode(buf) {
   const v = new DataView(buf);
-  let p = 4; // "SKA3"
+  let p = 4; // "SKA4"
   const tx = v.getInt32(p); p += 4;
   const tz = v.getInt32(p); p += 4;
   const minY = v.getInt16(p); p += 2;
@@ -91,7 +92,8 @@ function decode(buf) {
     const r = v.getUint8(p++), g = v.getUint8(p++), b = v.getUint8(p++);
     const shape = v.getUint8(p++), height = v.getUint8(p++);
     const tex = atlas && atlas.blocks[name];
-    kinds.push({ name, r, g, b, shape, height, full: shape === BOX && height === 16, tex, tint: tex ? null : plainTint(name) });
+    kinds.push({ name, r, g, b, shape, height, full: shape === BOX && height === 16, tex, tint: tex ? null : plainTint(name),
+      hidden: name === 'skyatlas:hidden' });
   }
   const biomeNames = [];
   for (let n = varint(); n > 0; n--) biomeNames.push(utf());
@@ -231,6 +233,15 @@ function baseColour(kind, side, t, c) {
   return [kind.r, kind.g, kind.b];
 }
 
+let dirt = null;
+function dirtKind() {
+  if (!dirt) {
+    const tex = atlas && atlas.blocks['minecraft:dirt'];
+    dirt = { name: 'minecraft:dirt', r: 151, g: 109, b: 77, shape: BOX, height: 16, full: true, tex, tint: 0 };
+  }
+  return dirt;
+}
+
 function hides(nk, kind, t, tx, tz, nx, nz) {
   if (nk === UNKNOWN) return true;
   if (nk === 0) return false;
@@ -285,6 +296,7 @@ function build(tx, tz) {
         const k = t.cells[(y - t.yLo) * S * S + c];
         if (!k) continue;
         const kind = t.kinds[k - 1];
+        if (kind.hidden) continue;
         if (kind.shape === PLANT) { plant(solid, x, y, z, kind, t, c); continue; }
         const m = kind.shape === CLEAR ? clear : solid;
         // Water uses its own see-through amount (below 250 tells the page to ignore the picture's); glass keeps the picture's.
@@ -302,12 +314,18 @@ function build(tx, tz) {
           }
         }
       }
-      // Below what was sent: fill the gap next to a lower neighbour with the bottom block, so nothing shows a hole.
+      // On the tile's edge the server could not see the next tile, so a column may stop above a lower neighbour there.
+      // Fill that gap with the bottom block (dirt under grass) so nothing shows a hole. Inside a tile the server already
+      // sent everything down to the neighbours, and air below is a cave: leave it alone.
+      if (x > 0 && x < S - 1 && z > 0 && z < S - 1) continue;
       const bottom = t.cells[(t.lo[c] - t.yLo) * S * S + c];
       if (!bottom) continue;
-      const bk = t.kinds[bottom - 1];
-      if (bk.shape === CLEAR || bk.shape === PLANT) continue;
+      let bk = t.kinds[bottom - 1];
+      if (bk.shape === CLEAR || bk.shape === PLANT || bk.hidden) continue;
+      if (TOPSOIL.test(bk.name)) bk = dirtKind();
       for (const [side, dx, dz] of NEIGHBOURS) {
+        const nx = x + dx, nz = z + dz;
+        if (nx >= 0 && nx < S && nz >= 0 && nz < S) continue;
         const nlo = columnLow(tx, tz, x + dx, z + dz);
         if (nlo === null || nlo === -Infinity) continue;
         for (let y = t.lo[c] - 1; y >= nlo; y--) {
