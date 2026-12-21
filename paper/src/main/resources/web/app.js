@@ -194,8 +194,18 @@ function resize() {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; redraw(); }
 }
 
-function frame() {
+// ?debug in the address shows frames per second and how much is drawn, to check phones.
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const frameTimes = [];
+let lastFrame = 0;
+
+function frame(now) {
   requestAnimationFrame(frame);
+  if (DEBUG) {
+    if (lastFrame) frameTimes.push(now - lastFrame);
+    if (frameTimes.length > 60) frameTimes.shift();
+    lastFrame = now;
+  }
   resize();
   // Ease the camera height to the ground under it.
   const g = groundAt(cam.x, cam.z);
@@ -238,6 +248,12 @@ function frame() {
   gl.depthMask(true);
   gl.bindVertexArray(null);
   placeLabels();
+  if (DEBUG) {
+    const avg = frameTimes.reduce((a, b) => a + b, 0) / Math.max(1, frameTimes.length);
+    let tris = 0;
+    for (const t of ready) tris += ((t.solid ? t.solid.count : 0) + (t.clear ? t.clear.count : 0)) / 3;
+    $('debug').textContent = `${Math.round(1000 / avg)} fps · ${ready.length} tiles · ${(tris / 1e6).toFixed(2)}M tris`;
+  }
   $('pos').textContent = `${Math.floor(cam.x)}, ${Math.floor(cam.y)}, ${Math.floor(cam.z)}`;
 }
 
