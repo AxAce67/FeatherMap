@@ -17,7 +17,10 @@ import java.util.zip.GZIPOutputStream;
  * <p>A column keeps everything from its top down to the first block that hides what is below it, and further down to
  * the lowest neighbouring column inside the tile, so cliff faces are complete. Below that, it keeps blocks that touch
  * air reached by daylight (ravines, overhangs, cave mouths); solid ground in between is sent as {@link Kind#HIDDEN}.
- * Dark caves are left out. Columns on the tile's edge go a few blocks deeper because their outer neighbour is unknown.
+ * Dark caves are left out.
+ *
+ * <p>The source also answers for the ring one block outside the tile, so edges are judged like the middle. Where that
+ * ring was never generated, edge columns go a few blocks deeper instead.
  */
 public final class TileBuilder {
 
@@ -25,7 +28,7 @@ public final class TileBuilder {
     /** Extra depth for columns on the tile's edge. */
     static final int EDGE_DEPTH = 6;
     /** Bump when the format changes; old tiles on disk are then made again. */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
     private static final byte[] MAGIC = {'S', 'K', 'A', '0' + VERSION};
 
     private final int minY;
@@ -49,31 +52,35 @@ public final class TileBuilder {
         static final Column EMPTY = new Column(Integer.MIN_VALUE, List.of());
     }
 
+    private static final int RING = SIZE + 2;
+
     /** Every column, z-major. */
     public List<Column> columns(TileSource source) {
-        int[] top = new int[SIZE * SIZE];
-        int[] floor = new int[SIZE * SIZE];
-        for (int z = 0; z < SIZE; z++) {
-            for (int x = 0; x < SIZE; x++) {
-                int i = z * SIZE + x;
+        // Tops and floors for the tile and the ring around it; index (z + 1) * RING + (x + 1).
+        int[] top = new int[RING * RING];
+        int[] floor = new int[RING * RING];
+        for (int z = -1; z <= SIZE; z++) {
+            for (int x = -1; x <= SIZE; x++) {
+                int i = (z + 1) * RING + x + 1;
                 top[i] = source.top(x, z);
-                floor[i] = surface(source, x, z, top[i]);
+                floor[i] = top[i] < minY ? Integer.MAX_VALUE : surface(source, x, z, top[i]);
             }
         }
         List<Column> out = new ArrayList<>(SIZE * SIZE);
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
-                int i = z * SIZE + x;
+                int i = (z + 1) * RING + x + 1;
                 if (top[i] < minY) {
                     out.add(Column.EMPTY);
                     continue;
                 }
                 int bottom = floor[i];
-                if (x > 0) bottom = Math.min(bottom, floor[i - 1]);
-                if (x < SIZE - 1) bottom = Math.min(bottom, floor[i + 1]);
-                if (z > 0) bottom = Math.min(bottom, floor[i - SIZE]);
-                if (z < SIZE - 1) bottom = Math.min(bottom, floor[i + SIZE]);
-                if (x == 0 || z == 0 || x == SIZE - 1 || z == SIZE - 1) bottom = Math.min(bottom, floor[i] - EDGE_DEPTH);
+                boolean unknownSide = false;
+                for (int n : new int[] {i - 1, i + 1, i - RING, i + RING}) {
+                    if (floor[n] == Integer.MAX_VALUE) unknownSide = true;
+                    else bottom = Math.min(bottom, floor[n]);
+                }
+                if (unknownSide) bottom = Math.min(bottom, floor[i] - EDGE_DEPTH);
                 bottom = Math.max(bottom, minY);
                 // Deeper blocks that daylight reaches from the side.
                 int lit = bottom;
@@ -96,11 +103,11 @@ public final class TileBuilder {
         return minY;
     }
 
-    /** True if any neighbour inside the tile is open (air, water, leaves...) and lit by daylight. */
+    /** True if any neighbour is open (air, water, leaves...) and lit by daylight. */
     private static boolean touchesDaylight(TileSource source, int x, int y, int z) {
         return open(source, x, y + 1, z) || open(source, x, y - 1, z)
-                || (x > 0 && open(source, x - 1, y, z)) || (x < SIZE - 1 && open(source, x + 1, y, z))
-                || (z > 0 && open(source, x, y, z - 1)) || (z < SIZE - 1 && open(source, x, y, z + 1));
+                || open(source, x - 1, y, z) || open(source, x + 1, y, z)
+                || open(source, x, y, z - 1) || open(source, x, y, z + 1);
     }
 
     private static boolean open(TileSource source, int x, int y, int z) {
@@ -161,11 +168,13 @@ public final class TileBuilder {
             varint(out, palette.size());
             for (Kind k : palette) {
                 out.writeUTF(k.name());
+                out.writeUTF(k.state());
                 out.writeByte(k.rgb() >> 16);
                 out.writeByte(k.rgb() >> 8);
                 out.writeByte(k.rgb());
                 out.writeByte(k.shape());
                 out.writeByte(k.height());
+                out.writeByte((k.full() ? 1 : 0) | (k.wet() ? 2 : 0));
             }
             varint(out, biomes.size());
             for (String b : biomes) out.writeUTF(b);

@@ -40,8 +40,9 @@ import sh.aki.skyatlas.core.BiomeColours;
 /**
  * The game's own block pictures, for the map's real textures. They are not shipped with the plugin: when the server
  * owner agrees in config.yml, the game file is downloaded once from Mojang, checked, and the pictures are packed into
- * one image (atlas.png) with a list of which picture goes on which side of each block (atlas.json). Grass, leaf and
- * water colours per biome go in biomes.json.
+ * one image (atlas.png) with a list of which picture goes on which side of each block (atlas.json). The game's block
+ * shapes (stairs, fences, torches...) and which block state uses which shape go in blocks.json. Grass, leaf and water
+ * colours per biome go in biomes.json.
  */
 final class Assets {
 
@@ -49,12 +50,17 @@ final class Assets {
     private static final String[] SIDES = {"up", "down", "north", "south", "east", "west"};
     private static final int COLUMNS = 64;
     /** Bump when packing changes, so packed files from older plugin versions are made again. */
-    private static final int FORMAT = 2;
+    private static final int FORMAT = 4;
     /** Tint codes in atlas.json: 0 none, 1 grass, 2 leaves, 3 water; anything above is a fixed colour + FIXED. */
     private static final int GRASS = 1, FOLIAGE = 2, WATER = 3, FIXED = 0x1000000;
 
-    /** The three files, once made. */
-    record Files3(Path atlasPng, Path atlasJson, Path biomesJson) {}
+    /** The files, once made. */
+    record Files3(Path atlasPng, Path atlasJson, Path biomesJson, Path blocksJson) {
+        boolean exist() {
+            return Files.isRegularFile(atlasPng) && Files.isRegularFile(atlasJson) && Files.isRegularFile(biomesJson)
+                    && Files.isRegularFile(blocksJson);
+        }
+    }
 
     private final Path dir;
     private final Logger log;
@@ -74,8 +80,9 @@ final class Assets {
     void start(boolean accepted) {
         String version = Bukkit.getMinecraftVersion();
         Path out = dir.resolve(version).resolve("v" + FORMAT);
-        Files3 files = new Files3(out.resolve("atlas.png"), out.resolve("atlas.json"), out.resolve("biomes.json"));
-        if (Files.isRegularFile(files.atlasPng()) && Files.isRegularFile(files.atlasJson()) && Files.isRegularFile(files.biomesJson())) {
+        Files3 files = new Files3(out.resolve("atlas.png"), out.resolve("atlas.json"), out.resolve("biomes.json"),
+                out.resolve("blocks.json"));
+        if (files.exist()) {
             ready = files;
             return;
         }
@@ -98,6 +105,44 @@ final class Assets {
         }, "SkyAtlas-textures");
         t.setDaemon(true);
         t.start();
+    }
+
+    /**
+     * Block id -> the state names its shape depends on (facing, half...), read from blocks.json; {@code null} while the
+     * files are not made. Tiles carry these parts of each block's state so the browser can pick the shape.
+     */
+    Map<String, java.util.Set<String>> properties() {
+        Files3 files = ready;
+        if (files == null) return null;
+        try {
+            JsonObject states = JsonParser.parseString(Files.readString(files.blocksJson())).getAsJsonObject().getAsJsonObject("states");
+            Map<String, java.util.Set<String>> out = new HashMap<>();
+            for (var e : states.entrySet()) {
+                java.util.Set<String> names = new java.util.HashSet<>();
+                JsonObject st = e.getValue().getAsJsonObject();
+                if (st.has("v")) {
+                    for (JsonElement v : st.getAsJsonArray("v")) names.addAll(v.getAsJsonArray().get(0).getAsJsonObject().keySet());
+                } else {
+                    for (JsonElement m : st.getAsJsonArray("m")) conditionNames(m.getAsJsonArray().get(0), names);
+                }
+                out.put(e.getKey(), names);
+            }
+            return out;
+        } catch (IOException | RuntimeException e) {
+            log.log(Level.WARNING, "Could not read blocks.json; stairs and fences show as boxes", e);
+            return null;
+        }
+    }
+
+    private static void conditionNames(JsonElement when, java.util.Set<String> names) {
+        if (when == null || !when.isJsonObject()) return;
+        for (var e : when.getAsJsonObject().entrySet()) {
+            if (e.getKey().equals("OR") || e.getKey().equals("AND")) {
+                for (JsonElement w : e.getValue().getAsJsonArray()) conditionNames(w, names);
+            } else {
+                names.add(e.getKey());
+            }
+        }
     }
 
     // ---- download ----
@@ -190,6 +235,31 @@ final class Assets {
                 out.put(entry.getKey(), new int[][] {f, t});
             }
 
+            Shapes shapes = new Shapes(zip, texture -> {
+                Integer slot = slots.get(texture);
+                if (slot == null) {
+                    BufferedImage img;
+                    try {
+                        img = picture(zip, texture, false);
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    if (img == null) return -1;
+                    slot = pictures.size();
+                    pictures.add(img);
+                    slots.put(texture, slot);
+                }
+                return slot;
+            });
+            Map<String, Object> states = new LinkedHashMap<>();
+            Map<String, Integer> tints = new LinkedHashMap<>();
+            for (String id : blocks.keySet()) {
+                String bare = id.substring(10);
+                Object st = shapes.state(bare);
+                if (st != null) states.put(id, st);
+                tints.put(id, tint(bare));
+            }
+
             int rows = (pictures.size() + COLUMNS - 1) / COLUMNS;
             int height = Integer.highestOneBit(Math.max(1, rows * 16 - 1)) << 1;
             BufferedImage atlas = new BufferedImage(COLUMNS * 16, height, BufferedImage.TYPE_INT_ARGB);
@@ -208,6 +278,11 @@ final class Assets {
             out.forEach((k, v) -> list.put(k, Map.of("f", v[0], "t", v[1])));
             json.put("blocks", list);
             Files.writeString(files.atlasJson(), new Gson().toJson(json));
+            Map<String, Object> blocksJson = new LinkedHashMap<>();
+            blocksJson.put("states", states);
+            blocksJson.put("models", shapes.models());
+            blocksJson.put("tints", tints);
+            Files.writeString(files.blocksJson(), new Gson().toJson(blocksJson));
 
             BiomeColours colours = new BiomeColours(map(zip, "grass"), map(zip, "foliage"));
             Map<String, int[]> b = new LinkedHashMap<>();
@@ -216,7 +291,8 @@ final class Assets {
                 b.put(id, new int[] {c.grass(), c.foliage(), c.water()});
             }
             Files.writeString(files.biomesJson(), new Gson().toJson(b));
-            log.info("Packed " + pictures.size() + " block pictures for " + blocks.size() + " blocks.");
+            log.info("Packed " + pictures.size() + " block pictures and " + shapes.models().size() + " shapes for "
+                    + blocks.size() + " blocks.");
         }
     }
 
@@ -318,8 +394,9 @@ final class Assets {
                 if ((c >>> 24) < 128) continue;
                 r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; n++;
             }
+            // The average colour, slightly darker, like the leaves behind showing through the gaps.
             int fill = n == 0 ? 0xff000000
-                    : 0xff000000 | (int) (r / n * 8 / 10) << 16 | (int) (g / n * 8 / 10) << 8 | (int) (b / n * 8 / 10);
+                    : 0xff000000 | (int) (r / n * 9 / 10) << 16 | (int) (g / n * 9 / 10) << 8 | (int) (b / n * 9 / 10);
             for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
                 if ((img.getRGB(x, y) >>> 24) < 128) img.setRGB(x, y, fill);
             }

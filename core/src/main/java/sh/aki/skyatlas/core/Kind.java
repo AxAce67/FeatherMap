@@ -1,14 +1,18 @@
 package sh.aki.skyatlas.core;
 
 /**
- * One kind of block as the map draws it: a name, a colour and a rough shape.
+ * One kind of block as the map draws it: a name, its state, a colour and a rough shape.
  *
  * @param name   block id, such as "minecraft:stone"
- * @param rgb    colour as 0xRRGGBB
+ * @param state  the parts of the block state that change its look, such as "facing=east,half=top"; empty if none.
+ *               The browser picks the game's model from this.
+ * @param rgb    colour as 0xRRGGBB, used when there are no textures
  * @param shape  {@link #BOX}, {@link #CLEAR}, {@link #LEAVES} or {@link #PLANT}
- * @param height height in sixteenths of a block (16 = full, 8 = slab, 2 = one snow layer)
+ * @param height height in sixteenths of a block (16 = full, 8 = slab, 2 = one snow layer, less for flowing water)
+ * @param full   a solid full cube: hides the faces next to it and everything below it from above
+ * @param wet    stands in water (seagrass, kelp, waterlogged stairs): the browser draws water around it
  */
-public record Kind(String name, int rgb, int shape, int height) {
+public record Kind(String name, String state, int rgb, int shape, int height, boolean full, boolean wet) {
 
     /** A solid box that hides what is behind it. */
     public static final int BOX = 0;
@@ -27,8 +31,13 @@ public record Kind(String name, int rgb, int shape, int height) {
         if (height < 0 || height > 16) throw new IllegalArgumentException("height " + height);
     }
 
+    /** A kind with no state; full when it is a box of full height. */
+    public Kind(String name, int rgb, int shape, int height) {
+        this(name, "", rgb, shape, height, shape == BOX && height == 16, false);
+    }
+
     /** True when nothing below this block can be seen from above. */
     public boolean hidesBelow() {
-        return shape == BOX && height == 16;
+        return full;
     }
 }

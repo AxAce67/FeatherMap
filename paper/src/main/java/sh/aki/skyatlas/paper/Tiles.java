@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -36,21 +37,52 @@ final class Tiles {
     /** A tile on disk, with a tag that changes whenever the file does. */
     record Stored(Path file, String tag) {}
 
+    /** Thrown (wrapped) when too many tiles are being made at once; the viewer tries again a little later. */
+    static final class Busy extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        Busy() {
+            super("busy", null, false, false);
+        }
+    }
+
+    /** Most tiles being made at once, over all viewers. */
+    private static final int MAX_MAKING = 48;
+    /** How long a chunk copy may be reused by the next tile. */
+    private static final long SNAPSHOT_MS = 15_000;
+    /** How long the list of recent changes for open pages is kept. */
+    private static final long CHANGES_MS = 120_000;
+    /** How long to wait before making again a tile whose chunks had no daylight worked out yet. */
+    private static final long UNLIT_RETRY_MS = 30_000;
+
+    private record Copy(ChunkSnapshot snapshot, long time) {}
+
     private final Plugin plugin;
     private final Path root;
-    private final Kinds kinds = new Kinds();
+    private final Kinds kinds;
     private final ExecutorService workers;
     private final long budgetNanos;
+    private final long maxAgeMs;
     private final Set<String> stale = ConcurrentHashMap.newKeySet();
     private final Map<String, CompletableFuture<Stored>> making = new ConcurrentHashMap<>();
+    /** Tile key -> when its blocks last changed, for pages that are open. */
+    private final Map<String, Long> changes = new ConcurrentHashMap<>();
     private final Queue<Runnable> mainJobs = new ArrayDeque<>();
+    /** Recent chunk copies, main thread only. */
+    private final LinkedHashMap<String, Copy> copies = new LinkedHashMap<>(64, 0.75f, true);
     private final AtomicInteger made = new AtomicInteger();
     private final AtomicLong packNanos = new AtomicLong();
 
-    Tiles(Plugin plugin, Path root, int threads, double msPerTick) {
+    /**
+     * @param kinds     turns blocks into what the map draws
+     * @param maxAgeMin tiles older than this are made again when looked at (catches changes no event reports); 0 = never
+     */
+    Tiles(Plugin plugin, Path root, Kinds kinds, int threads, double msPerTick, int maxAgeMin) {
         this.plugin = plugin;
-        this.root = root.resolve("v" + TileBuilder.VERSION);
+        this.kinds = kinds;
+        this.root = root.resolve("v" + TileBuilder.VERSION + kinds.tag());
         this.budgetNanos = (long) (msPerTick * 1_000_000);
+        this.maxAgeMs = maxAgeMin * 60_000L;
         AtomicInteger n = new AtomicInteger();
         this.workers = Executors.newFixedThreadPool(threads, r -> {
             Thread t = new Thread(r, "SkyAtlas-tiles-" + n.incrementAndGet());
@@ -59,6 +91,7 @@ final class Tiles {
             return t;
         });
         loadStale();
+        removeOldTiles(root);
         Bukkit.getScheduler().runTaskTimer(plugin, this::runMainJobs, 1, 1);
     }
 
@@ -66,24 +99,61 @@ final class Tiles {
         return world + "/" + tx + "/" + tz;
     }
 
-    /** Marks the tile holding this block as stale. Cheap: safe to call from busy block events. */
+    /**
+     * Marks the tile holding this block as stale, and the tile next to it when the block is on the edge (tiles look
+     * one block past their edge). Cheap: safe to call from busy block events. Main thread.
+     */
     void touch(World world, int blockX, int blockZ) {
-        stale.add(key(world.getName(), blockX >> 5, blockZ >> 5));
+        long now = System.currentTimeMillis();
+        int tx = blockX >> 5, tz = blockZ >> 5, ix = blockX & 31, iz = blockZ & 31;
+        int dx = ix == 0 ? -1 : ix == 31 ? 1 : 0, dz = iz == 0 ? -1 : iz == 31 ? 1 : 0;
+        mark(world.getName(), tx, tz, now);
+        if (dx != 0) mark(world.getName(), tx + dx, tz, now);
+        if (dz != 0) mark(world.getName(), tx, tz + dz, now);
+        copies.remove(world.getName() + "/" + (blockX >> 4) + "/" + (blockZ >> 4));
+    }
+
+    private void mark(String world, int tx, int tz, long now) {
+        String k = key(world, tx, tz);
+        stale.add(k);
+        changes.put(k, now);
+    }
+
+    /** Tiles of this world whose blocks changed after {@code since} (ms), as [x, z] pairs, for open pages. */
+    List<int[]> changedSince(String world, long since) {
+        long now = System.currentTimeMillis();
+        changes.values().removeIf(t -> t < now - CHANGES_MS);
+        List<int[]> out = new ArrayList<>();
+        String prefix = world + "/";
+        for (var e : changes.entrySet()) {
+            if (e.getValue() <= since || !e.getKey().startsWith(prefix)) continue;
+            String[] p = e.getKey().substring(prefix.length()).split("/");
+            out.add(new int[] {Integer.parseInt(p[0]), Integer.parseInt(p[1])});
+        }
+        return out;
     }
 
     /** The tile, made first if needed; completes with {@code null} if none of its chunks were ever generated. */
     CompletableFuture<Stored> get(World world, int tx, int tz) {
         String key = key(world.getName(), tx, tz);
         Path file = root.resolve(world.getName()).resolve(tx + "_" + tz + ".bin");
-        if (!stale.contains(key) && Files.isRegularFile(file)) return CompletableFuture.completedFuture(stored(file));
+        if (!stale.contains(key) && fresh(file)) return CompletableFuture.completedFuture(stored(file));
+        CompletableFuture<Stored> already = making.get(key);
+        if (already != null) return already;
+        if (making.size() >= MAX_MAKING) return CompletableFuture.failedFuture(new Busy());
         return making.computeIfAbsent(key, k -> {
             stale.remove(k);
             CompletableFuture<Stored> f = copyChunks(world, tx, tz).thenApplyAsync(snaps -> {
                 if (snaps == null) return null;
                 long start = System.nanoTime();
-                byte[] bytes = new TileBuilder(world.getMinHeight()).build(tx, tz, source(snaps, world.getMinHeight(), world.getMaxHeight()));
+                Source source = new Source(snaps, world.getMinHeight(), world.getMaxHeight(), world.hasCeiling());
+                byte[] bytes = new TileBuilder(world.getMinHeight()).build(tx, tz, source);
                 packNanos.addAndGet(System.nanoTime() - start);
                 made.incrementAndGet();
+                if (world.hasSkyLight() && source.unlit()) {
+                    // Chunks just read from disk may not have their daylight worked out yet: make this tile again soon.
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> stale.add(k), UNLIT_RETRY_MS / 50);
+                }
                 return write(file, bytes);
             }, workers);
             f.whenComplete((s, e) -> {
@@ -94,10 +164,21 @@ final class Tiles {
         });
     }
 
-    /** Tiles made since start, and the average time spent packing one, in ms. */
-    String stats() {
+    /** Tiles made since start, the average time spent packing one, and how many wait to be made again. */
+    String stats(boolean ja) {
         int n = made.get();
-        return n + " tiles, " + (n == 0 ? 0 : packNanos.get() / n / 1000 / 1000.0) + " ms each, " + stale.size() + " stale";
+        double ms = n == 0 ? 0 : packNanos.get() / n / 1000 / 1000.0;
+        return ja ? "作ったタイル " + n + " 枚、1 枚 " + ms + " ms、作り直し待ち " + stale.size() + " 枚"
+                : n + " tiles made, " + ms + " ms each, " + stale.size() + " waiting to be made again";
+    }
+
+    private boolean fresh(Path file) {
+        try {
+            return Files.isRegularFile(file)
+                    && (maxAgeMs <= 0 || Files.getLastModifiedTime(file).toMillis() > System.currentTimeMillis() - maxAgeMs);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static Stored stored(Path file) {
@@ -120,22 +201,35 @@ final class Tiles {
         }
     }
 
-    /** Copies the tile's 2×2 chunks on the main thread, loading generated ones from disk without generating any. */
+    /**
+     * Copies the tile's 2×2 chunks and the 8 chunks beside them (for the one-block ring) on the main thread, loading
+     * generated ones from disk without generating any. Slots: (cx + 1) + (cz + 1) * 4 for chunk offsets -1..2.
+     */
     private CompletableFuture<ChunkSnapshot[]> copyChunks(World world, int tx, int tz) {
         CompletableFuture<ChunkSnapshot[]> result = new CompletableFuture<>();
         queue(() -> {
-            ChunkSnapshot[] snaps = new ChunkSnapshot[4];
-            List<CompletableFuture<?>> waits = new ArrayList<>(4);
+            ChunkSnapshot[] snaps = new ChunkSnapshot[16];
+            List<CompletableFuture<?>> waits = new ArrayList<>(12);
             boolean any = false;
-            for (int i = 0; i < 4; i++) {
-                int cx = tx * 2 + (i & 1), cz = tz * 2 + (i >> 1), slot = i;
+            for (int slot = 0; slot < 16; slot++) {
+                int ox = (slot & 3) - 1, oz = (slot >> 2) - 1;
+                boolean own = ox >= 0 && ox <= 1 && oz >= 0 && oz <= 1;
+                if (!own && (ox < 0 || ox > 1) && (oz < 0 || oz > 1)) continue; // corners are never needed
+                int cx = tx * 2 + ox, cz = tz * 2 + oz, s = slot;
+                String ck = world.getName() + "/" + cx + "/" + cz;
+                Copy c = copies.get(ck);
+                if (c != null && c.time() > System.currentTimeMillis() - SNAPSHOT_MS) {
+                    snaps[s] = c.snapshot();
+                    any |= own;
+                    continue;
+                }
                 if (!world.isChunkGenerated(cx, cz)) continue;
-                any = true;
+                any |= own;
                 if (world.isChunkLoaded(cx, cz)) {
-                    snaps[slot] = world.getChunkAt(cx, cz).getChunkSnapshot(true, true, false);
+                    snaps[s] = copy(ck, world.getChunkAt(cx, cz));
                 } else {
-                    waits.add(world.getChunkAtAsync(cx, cz, false).thenAccept(c -> {
-                        if (c != null) queue(() -> snaps[slot] = c.getChunkSnapshot(true, true, false));
+                    waits.add(world.getChunkAtAsync(cx, cz, false).thenAccept(chunk -> {
+                        if (chunk != null) queue(() -> snaps[s] = copy(ck, chunk));
                     }));
                 }
             }
@@ -150,6 +244,17 @@ final class Tiles {
                     }));
         });
         return result;
+    }
+
+    private ChunkSnapshot copy(String key, org.bukkit.Chunk chunk) {
+        ChunkSnapshot snap = chunk.getChunkSnapshot(true, true, false);
+        copies.put(key, new Copy(snap, System.currentTimeMillis()));
+        if (copies.size() > 96) {
+            var it = copies.entrySet().iterator();
+            it.next();
+            it.remove();
+        }
+        return snap;
     }
 
     private void queue(Runnable job) {
@@ -175,35 +280,87 @@ final class Tiles {
         } while (System.nanoTime() < end);
     }
 
-    private TileSource source(ChunkSnapshot[] snaps, int minY, int maxY) {
-        return new TileSource() {
-            @Override
-            public Kind kind(int x, int y, int z) {
-                ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
-                if (s == null || y < minY || y >= maxY) return null;
-                return kinds.of(s.getBlockData(x & 15, y, z & 15));
-            }
+    /** Blocks of one tile and the ring around it, read from chunk copies. Worker threads. */
+    private final class Source implements TileSource {
+        private final ChunkSnapshot[] snaps;
+        private final int minY, maxY;
+        private final boolean ceiling;
+        private boolean unlit;
 
-            @Override
-            public int skyLight(int x, int y, int z) {
-                ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
-                if (s == null || y < minY) return 0;
-                if (y >= maxY) return 15;
-                return s.getBlockSkyLight(x & 15, y, z & 15);
-            }
+        Source(ChunkSnapshot[] snaps, int minY, int maxY, boolean ceiling) {
+            this.snaps = snaps;
+            this.minY = minY;
+            this.maxY = maxY;
+            this.ceiling = ceiling;
+        }
 
-            @Override
-            public int top(int x, int z) {
-                ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
-                return s == null ? Integer.MIN_VALUE : s.getHighestBlockYAt(x & 15, z & 15);
-            }
+        private ChunkSnapshot at(int x, int z) {
+            int cx = (x >> 4) + 1, cz = (z >> 4) + 1;
+            return cx < 0 || cx > 3 || cz < 0 || cz > 3 ? null : snaps[cx + cz * 4];
+        }
 
-            @Override
-            public String biome(int x, int y, int z) {
-                ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
-                return s == null ? "minecraft:plains" : s.getBiome(x & 15, y, z & 15).getKey().toString();
+        /** True if some open sky over this tile had no daylight: the chunks' light was not worked out yet. */
+        boolean unlit() {
+            return unlit;
+        }
+
+        @Override
+        public Kind kind(int x, int y, int z) {
+            ChunkSnapshot s = at(x, z);
+            if (s == null || y < minY || y >= maxY) return null;
+            return kinds.of(s.getBlockData(x & 15, y, z & 15));
+        }
+
+        @Override
+        public int skyLight(int x, int y, int z) {
+            ChunkSnapshot s = at(x, z);
+            if (s == null || y < minY) return 0;
+            if (y >= maxY) return 15;
+            return s.getBlockSkyLight(x & 15, y, z & 15);
+        }
+
+        @Override
+        public int top(int x, int z) {
+            ChunkSnapshot s = at(x, z);
+            if (s == null) return Integer.MIN_VALUE;
+            int y = s.getHighestBlockYAt(x & 15, z & 15);
+            if (ceiling) {
+                // Under a roof (the Nether): skip the roof and the air under it, and start at the ground below.
+                while (y >= minY && kind(x, y, z) != null) y--;
+                while (y >= minY && kind(x, y, z) == null) y--;
+                return y;
             }
-        };
+            if (x >= 0 && x < 32 && z >= 0 && z < 32 && y + 1 < maxY && (x & 15) == 8 && (z & 15) == 8
+                    && s.getBlockSkyLight(8, y + 1, 8) == 0) {
+                unlit = true;
+            }
+            return y;
+        }
+
+        @Override
+        public String biome(int x, int y, int z) {
+            ChunkSnapshot s = at(x, z);
+            return s == null ? "minecraft:plains" : s.getBiome(x & 15, y, z & 15).getKey().toString();
+        }
+    }
+
+    /** Tiles from older plugin versions (other "v..." folders) are never read again: remove them in the background. */
+    private void removeOldTiles(Path parent) {
+        Thread t = new Thread(() -> {
+            try (var dirs = Files.list(parent)) {
+                for (Path dir : dirs.toList()) {
+                    String n = dir.getFileName().toString();
+                    if (!Files.isDirectory(dir) || dir.equals(root) || !n.matches("v\\d+s?")) continue;
+                    try (var all = Files.walk(dir)) {
+                        for (Path f : all.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(f);
+                    }
+                }
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.FINE, "Could not remove old tiles", e);
+            }
+        }, "SkyAtlas-cleanup");
+        t.setDaemon(true);
+        t.start();
     }
 
     private Path staleFile() {

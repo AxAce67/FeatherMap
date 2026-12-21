@@ -18,11 +18,12 @@ public final class SkyAtlasPlugin extends JavaPlugin {
     public void onEnable() {
         saveDefaultConfig();
         FileConfiguration c = getConfig();
-        tiles = new Tiles(this, getDataFolder().toPath().resolve("tiles"),
-                Math.max(1, c.getInt("render-threads", 1)),
-                Math.max(0.2, c.getDouble("main-thread-ms-per-tick", 2.0)));
         Assets assets = new Assets(getDataFolder().toPath().resolve("textures"), getLogger());
         assets.start(c.getBoolean("textures.accept-download", false));
+        tiles = new Tiles(this, getDataFolder().toPath().resolve("tiles"), new Kinds(assets.properties()),
+                Math.max(1, c.getInt("render-threads", 1)),
+                Math.max(0.2, c.getDouble("main-thread-ms-per-tick", 2.0)),
+                Math.max(0, c.getInt("refresh-minutes", 360)));
         Live live = new Live(c.getBoolean("show-players", true));
         live.refresh();
         Bukkit.getScheduler().runTaskTimer(this, live::refresh, 20, 20);
@@ -46,7 +47,8 @@ public final class SkyAtlasPlugin extends JavaPlugin {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        sender.sendMessage("SkyAtlas: " + tiles.stats());
+        boolean ja = sender instanceof org.bukkit.entity.Player p && p.locale().getLanguage().equals("ja");
+        sender.sendMessage("SkyAtlas: " + tiles.stats(ja));
         return true;
     }
 }

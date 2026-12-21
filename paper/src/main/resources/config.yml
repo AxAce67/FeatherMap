@@ -17,5 +17,9 @@ render-threads: 1
 # Most time per tick (ms) the main thread spends copying chunks for tiles.
 main-thread-ms-per-tick: 2.0
 
+# Tiles older than this many minutes are made again when someone looks at them, to catch changes that report no
+# event (WorldEdit and similar tools). 0 = never.
+refresh-minutes: 360
+
 # Show players on the map (spectators, invisible and vanished players are always hidden).
 show-players: true

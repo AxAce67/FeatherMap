@@ -55,16 +55,20 @@ function eyeOffset() {
 // ---- WebGL ----
 let prog, loc;
 function setupGL() {
+  // Vertex layout: see Mesh in worker.js.
   const vs = `#version 300 es
-    in vec3 aPos; in float aSlot; in vec2 aUV; in vec4 aCol;
+    in uvec2 aP; in vec4 aCol;
     uniform mat4 uVP; uniform vec3 uOrigin; uniform vec3 uEye; uniform vec2 uFog;
     out vec4 vCol; out float vFog; out vec2 vUV; flat out float vSlot;
     void main() {
-      vec3 p = aPos / 16.0 + uOrigin;
+      uint y = (aP.x >> 20u) | (((aP.y >> 22u) & 15u) << 12u);
+      vec3 q = vec3(float(aP.x & 1023u) - 64.0, float(y), float((aP.x >> 10u) & 1023u) - 64.0);
+      vec3 p = q / 16.0 + uOrigin;
       gl_Position = uVP * vec4(p, 1.0);
       vCol = aCol;
-      vSlot = aSlot;
-      vUV = aUV;
+      uint slot = aP.y & 4095u;
+      vSlot = slot == 4095u ? 65535.0 : float(slot);
+      vUV = vec2(float((aP.y >> 12u) & 31u), float((aP.y >> 17u) & 31u));
       vFog = clamp((length(p.xz - uEye.xz) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     }`;
   const fs = `#version 300 es
@@ -98,39 +102,49 @@ function setupGL() {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   loc = {};
   for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky', 'uAtlas', 'uTex', 'uCut']) loc[n] = gl.getUniformLocation(prog, n);
-  loc.aPos = gl.getAttribLocation(prog, 'aPos');
-  loc.aUV = gl.getAttribLocation(prog, 'aUV');
-  loc.aSlot = gl.getAttribLocation(prog, 'aSlot');
+  loc.aP = gl.getAttribLocation(prog, 'aP');
   loc.aCol = gl.getAttribLocation(prog, 'aCol');
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
 }
 
-function upload(part) {
-  const count = part.i.byteLength / 4;
-  if (count === 0) return null;
+// Every mesh is quads, so all share one index list: 0 1 2, 0 2 3, then the next four.
+let quadIndex = null, quadCap = 0;
+function quadIndices(quads) {
+  if (quads <= quadCap) return quadIndex;
+  quadCap = Math.max(quads, quadCap * 2, 1 << 14);
+  const idx = new Uint32Array(quadCap * 6);
+  for (let q = 0; q < quadCap; q++) {
+    const b = q * 4, o = q * 6;
+    idx[o] = b; idx[o + 1] = b + 1; idx[o + 2] = b + 2; idx[o + 3] = b; idx[o + 4] = b + 2; idx[o + 5] = b + 3;
+  }
+  if (!quadIndex) quadIndex = gl.createBuffer();
+  gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, quadIndex);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  return quadIndex;
+}
+
+function upload(buf) {
+  const quads = buf.byteLength / 48;
+  if (quads === 0) return null;
+  const ib = quadIndices(quads);
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   const vb = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, vb);
-  gl.bufferData(gl.ARRAY_BUFFER, part.v, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(loc.aPos);
-  gl.vertexAttribPointer(loc.aPos, 3, gl.SHORT, false, 16, 0);
-  gl.enableVertexAttribArray(loc.aSlot);
-  gl.vertexAttribPointer(loc.aSlot, 1, gl.UNSIGNED_SHORT, false, 16, 6);
-  gl.enableVertexAttribArray(loc.aUV);
-  gl.vertexAttribPointer(loc.aUV, 2, gl.UNSIGNED_BYTE, false, 16, 8);
+  gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(loc.aP);
+  gl.vertexAttribIPointer(loc.aP, 2, gl.UNSIGNED_INT, 12, 0);
   gl.enableVertexAttribArray(loc.aCol);
-  gl.vertexAttribPointer(loc.aCol, 4, gl.UNSIGNED_BYTE, true, 16, 12);
-  const ib = gl.createBuffer();
+  gl.vertexAttribPointer(loc.aCol, 4, gl.UNSIGNED_BYTE, true, 12, 8);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, part.i, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
-  return { vao, vb, ib, count };
+  return { vao, vb, count: quads * 6, bytes: buf.byteLength };
 }
 function free(part) {
   if (!part) return;
-  gl.deleteVertexArray(part.vao); gl.deleteBuffer(part.vb); gl.deleteBuffer(part.ib);
+  gl.deleteVertexArray(part.vao); gl.deleteBuffer(part.vb);
 }
 
 // ---- tiles ----
@@ -148,12 +162,17 @@ worker.onmessage = e => {
   if (!t) return;
   if (t.state === 'loading') inflight--;
   if (m.type === 'mesh') {
+    // A bigger tile than the shared index list covers: grow it before any VAO uses it.
+    quadIndices(Math.max(m.solid.byteLength, m.clear.byteLength) / 48);
     free(t.solid); free(t.clear);
     t.solid = upload(m.solid); t.clear = upload(m.clear); t.top = m.top; t.state = 'ready';
+    t.base = m.base; t.yLo = m.yLo; t.yHi = m.yHi;
   } else if (m.type === 'empty') {
-    t.state = 'empty';
-  } else {
-    t.state = 'failed'; t.retry = performance.now() + 5000;
+    free(t.solid); free(t.clear);
+    t.solid = t.clear = null; t.state = 'empty';
+  } else if (t.state !== 'ready') {
+    // Busy server: try again soon. Anything else: a little later.
+    t.state = 'failed'; t.retry = performance.now() + (m.busy ? 1500 : 5000);
   }
   schedule();
   redraw();
@@ -239,9 +258,9 @@ function frame(now) {
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
   gl.uniform1f(loc.uCut, 0.5);
-  const ready = [...tiles.values()].filter(t => t.state === 'ready');
+  const ready = [...tiles.values()].filter(t => t.state === 'ready' && onScreen(t));
   const draw = (t, part) => {
-    gl.uniform3f(loc.uOrigin, t.tx * S - cam.x, -cam.y, t.tz * S - cam.z);
+    gl.uniform3f(loc.uOrigin, t.tx * S - cam.x, t.base / 16 - cam.y, t.tz * S - cam.z);
     gl.bindVertexArray(part.vao);
     gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_INT, 0);
   };
@@ -263,9 +282,50 @@ function frame(now) {
     const avg = frameTimes.reduce((a, b) => a + b, 0) / Math.max(1, frameTimes.length);
     let tris = 0;
     for (const t of ready) tris += ((t.solid ? t.solid.count : 0) + (t.clear ? t.clear.count : 0)) / 3;
-    $('debug').textContent = `${Math.round(1000 / avg)} fps · ${ready.length} tiles · ${(tris / 1e6).toFixed(2)}M tris`;
+    let bytes = 0;
+    for (const t of tiles.values()) bytes += (t.solid ? t.solid.bytes : 0) + (t.clear ? t.clear.bytes : 0);
+    $('debug').textContent = `${Math.round(1000 / avg)} fps · ${ready.length} tiles · ${(tris / 1e6).toFixed(2)}M tris · ${Math.round(bytes / 1e6)} MB`;
   }
   $('pos').textContent = `${Math.floor(cam.x)}, ${Math.floor(cam.y)}, ${Math.floor(cam.z)}`;
+}
+
+// False when the tile's box is wholly outside one edge of the view, so it need not be drawn.
+function onScreen(t) {
+  const x0 = t.tx * S - cam.x, z0 = t.tz * S - cam.z, y0 = t.yLo - cam.y, y1 = t.yHi + 1 - cam.y;
+  let left = 0, right = 0, below = 0, above = 0, behind = 0;
+  for (let i = 0; i < 8; i++) {
+    const x = x0 + (i & 1 ? S : 0), y = i & 2 ? y1 : y0, z = z0 + (i & 4 ? S : 0);
+    const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+    const cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+    const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+    if (cx < -cw) left++;
+    if (cx > cw) right++;
+    if (cy < -cw) below++;
+    if (cy > cw) above++;
+    if (cw <= 0) behind++;
+  }
+  return left < 8 && right < 8 && below < 8 && above < 8 && behind < 8;
+}
+
+// ---- changes while the page is open ----
+let changesSince = 0;
+async function pollChanges() {
+  if (!document.hidden && world) {
+    try {
+      const w = world;
+      const r = await (await fetch(`api/changes?world=${encodeURIComponent(w)}&since=${changesSince}`)).json();
+      if (w === world) {
+        if (changesSince) {
+          for (const [tx, tz] of r.tiles) {
+            const t = tiles.get(key(tx, tz));
+            if (t && (t.state === 'ready' || t.state === 'empty')) worker.postMessage({ type: 'load', tx, tz });
+          }
+        }
+        changesSince = r.now;
+      }
+    } catch (e) { /* the server may be restarting */ }
+  }
+  setTimeout(pollChanges, 5000);
 }
 
 // ---- players ----
@@ -408,6 +468,7 @@ function openWorld(w, at) {
   for (const t of tiles.values()) { free(t.solid); free(t.clear); }
   tiles.clear();
   inflight = 0;
+  changesSince = 0;
   world = w.name;
   worker.postMessage({ type: 'world', world });
   $('world').value = world;
@@ -428,8 +489,9 @@ async function loadTextures() {
       return r.ok ? r : null;
     } catch (e) { return null; }
   };
-  const [atlasRes, biomesRes] = await Promise.all([get('api/atlas.json'), get('api/biomes.json')]);
+  const [atlasRes, biomesRes, shapesRes] = await Promise.all([get('api/atlas.json'), get('api/biomes.json'), get('api/blocks.json')]);
   const biomes = biomesRes ? await biomesRes.json() : {};
+  const shapes = shapesRes ? await shapesRes.json() : null;
   let atlas = atlasRes ? await atlasRes.json() : null;
   atlasTexture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
@@ -452,7 +514,7 @@ async function loadTextures() {
       atlas = null;
     }
   }
-  worker.postMessage({ type: 'meta', atlas, biomes });
+  worker.postMessage({ type: 'meta', atlas, biomes, shapes: atlas ? shapes : null });
 }
 
 // ---- start ----
@@ -480,6 +542,7 @@ async function start() {
   openWorld(w, at);
   requestAnimationFrame(frame);
   pollPlayers();
+  pollChanges();
   setInterval(schedule, 1000);
 }
 start();

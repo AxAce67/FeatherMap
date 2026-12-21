@@ -17,10 +17,15 @@ class TileBuilderTest {
     static final Kind WATER = new Kind("minecraft:water", 0x3f76e4, Kind.CLEAR, 16);
     static final Kind LEAVES = new Kind("minecraft:oak_leaves", 0x48b518, Kind.LEAVES, 16);
 
-    /** Stone up to a height per column, optional water up to sea level, optional leaves floating above. */
+    /** Stone up to a height per column, optional water up to sea level, optional leaves floating above. Nothing outside. */
     record Terrain(int[] ground, int sea, int leavesAt) implements TileSource {
+        static boolean inside(int x, int z) {
+            return x >= 0 && x < 32 && z >= 0 && z < 32;
+        }
+
         @Override
         public Kind kind(int x, int y, int z) {
+            if (!inside(x, z)) return null;
             int g = ground[z * 32 + x];
             if (y <= g) return STONE;
             if (y <= sea) return WATER;
@@ -30,6 +35,7 @@ class TileBuilderTest {
 
         @Override
         public int top(int x, int z) {
+            if (!inside(x, z)) return Integer.MIN_VALUE;
             return Math.max(Math.max(ground[z * 32 + x], sea), leavesAt);
         }
 
@@ -51,6 +57,38 @@ class TileBuilderTest {
         assertEquals(List.of(new TileBuilder.Run(70, 1, STONE)), cols.get(10 * 32 + 10).runs());
         // Edge columns go a little deeper, for the unknown neighbour.
         assertEquals(List.of(new TileBuilder.Run(70, 1 + TileBuilder.EDGE_DEPTH, STONE)), cols.get(10 * 32).runs());
+    }
+
+    @Test
+    void edgesNextToKnownGroundAreJudgedLikeTheMiddle() {
+        // Flat stone at 70 everywhere, also outside the tile, with a lit ravine just outside the west edge.
+        TileSource ground = new TileSource() {
+            @Override
+            public Kind kind(int x, int y, int z) {
+                if (x == -1) return y <= 40 ? STONE : null;
+                return y <= 70 ? STONE : null;
+            }
+
+            @Override
+            public int top(int x, int z) {
+                return x == -1 ? 40 : 70;
+            }
+
+            @Override
+            public String biome(int x, int y, int z) {
+                return "minecraft:plains";
+            }
+
+            @Override
+            public int skyLight(int x, int y, int z) {
+                return y > 70 || (x == -1 && y > 40) ? 15 : 0;
+            }
+        };
+        var cols = new TileBuilder(-64).columns(ground);
+        // The east edge has known ground beside it: only the top block.
+        assertEquals(List.of(new TileBuilder.Run(70, 1, STONE)), cols.get(10 * 32 + 31).runs());
+        // The west edge is the ravine wall, all the way down.
+        assertEquals(List.of(new TileBuilder.Run(70, 31, STONE)), cols.get(10 * 32).runs());
     }
 
     @Test
@@ -138,15 +176,18 @@ class TileBuilderTest {
     void packedTileReadsBack() throws IOException {
         byte[] packed = new TileBuilder(-64).build(3, -2, new Terrain(flat(50), 62, -100));
         try (var in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(packed)))) {
-            assertArrayEquals(new byte[] {'S', 'K', 'A', '4'}, in.readNBytes(4));
+            assertArrayEquals(new byte[] {'S', 'K', 'A', '5'}, in.readNBytes(4));
             assertEquals(3, in.readInt());
             assertEquals(-2, in.readInt());
             assertEquals(-64, in.readShort());
             assertEquals(2, in.readByte());
             assertEquals("minecraft:water", in.readUTF());
-            in.readNBytes(5);
+            assertEquals("", in.readUTF());
+            in.readNBytes(6);
             assertEquals("minecraft:stone", in.readUTF());
+            assertEquals("", in.readUTF());
             in.readNBytes(5);
+            assertEquals(1, in.readByte()); // full
             assertEquals(2, in.readByte());
             assertEquals("minecraft:plains", in.readUTF());
             assertEquals("minecraft:ocean", in.readUTF());
