@@ -1,0 +1,15 @@
+# SkyAtlas settings.
+
+web:
+  # Address and port of the map page. Open http://<server>:<port>/ in a browser.
+  bind: 0.0.0.0
+  port: 8190
+
+# Threads that build tiles. 1 is enough for most servers.
+render-threads: 1
+
+# Most time per tick (ms) the main thread spends copying chunks for tiles.
+main-thread-ms-per-tick: 2.0
+
+# Show players on the map (spectators, invisible and vanished players are always hidden).
+show-players: true

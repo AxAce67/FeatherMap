@@ -1,0 +1,54 @@
+:root {
+  --ink: #111;
+  --line: #d9d9d9;
+  --paper: #fff;
+  --accent: #2563eb;
+  font: 14px/1.4 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe7ee; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+header, #tools button, #list, footer {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+header {
+  position: fixed; top: 12px; left: 12px;
+  display: flex; gap: 10px; align-items: center;
+  padding: 6px 8px 6px 12px;
+}
+header select {
+  font: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; background: var(--paper);
+}
+#tools { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; }
+#tools button {
+  font: inherit; padding: 6px 12px; cursor: pointer; color: var(--ink);
+}
+#tools button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#list {
+  position: fixed; top: 56px; right: 12px; min-width: 180px; max-height: 60vh; overflow: auto; padding: 4px 0;
+}
+#list button {
+  display: block; width: 100%; text-align: left; font: inherit; border: 0; background: none; padding: 6px 12px; cursor: pointer;
+}
+#list button:hover { background: #f3f3f3; }
+#list p { margin: 6px 12px; color: #666; }
+footer {
+  position: fixed; left: 12px; bottom: 12px; padding: 4px 10px;
+  display: flex; gap: 12px; font-variant-numeric: tabular-nums; color: #333;
+}
+#status:empty { display: none; }
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.label {
+  position: absolute; transform: translate(-50%, -100%);
+  background: var(--ink); color: #fff; padding: 1px 6px; border-radius: 3px; font-size: 12px; white-space: nowrap;
+}
+.label::after {
+  content: ""; position: absolute; left: 50%; bottom: -4px; margin-left: -4px;
+  border: 4px solid transparent; border-bottom: 0; border-top-color: var(--ink);
+}
+[hidden] { display: none !important; }
+#nogl { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); padding: 24px; text-align: center; }

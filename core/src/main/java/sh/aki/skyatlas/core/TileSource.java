@@ -1,0 +1,11 @@
+package sh.aki.skyatlas.core;
+
+/** The blocks of one tile, read from chunk copies. Coordinates are inside the tile: x and z from 0 to 31. */
+public interface TileSource {
+
+    /** The kind at this spot, or {@code null} for air (and for chunks that were never generated). */
+    Kind kind(int x, int y, int z);
+
+    /** The highest y that may hold a block in this column; below {@link TileBuilder#minY} if the column is empty. */
+    int top(int x, int z);
+}

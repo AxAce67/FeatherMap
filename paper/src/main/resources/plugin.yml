@@ -1,0 +1,13 @@
+name: SkyAtlas
+version: '${version}'
+main: sh.aki.skyatlas.paper.SkyAtlasPlugin
+api-version: '1.21.8'
+author: AxAce67
+description: A light 3D web map.
+commands:
+  skyatlas:
+    description: Shows map statistics.
+    permission: skyatlas.admin
+permissions:
+  skyatlas.admin:
+    default: op
