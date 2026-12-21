@@ -119,6 +119,9 @@ function setupGL() {
   loc.aP = gl.getAttribLocation(prog, 'aP');
   loc.aCol = gl.getAttribLocation(prog, 'aCol');
   gl.enable(gl.DEPTH_TEST);
+  // Only the front of each face: thin shapes like flower petals have a front and a back at the same height, which
+  // would otherwise take turns showing (a lighter top, a darker underside) as the view moves.
+  gl.enable(gl.CULL_FACE);
   gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
 }
 
