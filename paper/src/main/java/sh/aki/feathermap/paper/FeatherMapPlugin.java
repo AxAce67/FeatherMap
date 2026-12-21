@@ -13,6 +13,8 @@ public final class FeatherMapPlugin extends JavaPlugin {
 
     private Tiles tiles;
     private WebServer web;
+    private Heads heads;
+    private Premaker premaker;
 
     @Override
     public void onEnable() {
@@ -25,15 +27,17 @@ public final class FeatherMapPlugin extends JavaPlugin {
                 Math.max(1, c.getInt("render-threads", 1)),
                 Math.max(0.2, c.getDouble("main-thread-ms-per-tick", 2.0)),
                 Math.max(0, c.getInt("refresh-minutes", 360)));
-        Live live = new Live(c.getBoolean("show-players", true));
+        heads = new Heads(getDataFolder().toPath().resolve("heads"), assets, getLogger());
+        Live live = new Live(c.getBoolean("show-players", true), heads);
         live.refresh();
         Bukkit.getScheduler().runTaskTimer(this, live::refresh, 20, 20);
         getServer().getPluginManager().registerEvents(new Changes(tiles), this);
+        if (c.getBoolean("premake", true)) premaker = new Premaker(this, tiles);
 
         String bind = c.getString("web.bind", "0.0.0.0");
         int port = c.getInt("web.port", 8190);
         try {
-            web = new WebServer(bind, port, tiles, live, assets, getLogger(), getDataFolder().toPath().resolve("web"));
+            web = new WebServer(bind, port, tiles, live, heads, assets, getLogger(), getDataFolder().toPath().resolve("web"));
             getLogger().info("Map ready on port " + port);
         } catch (IOException e) {
             getLogger().log(Level.SEVERE, "Could not open the map on port " + port + "; change web.port in config.yml", e);
@@ -44,12 +48,14 @@ public final class FeatherMapPlugin extends JavaPlugin {
     public void onDisable() {
         if (web != null) web.close();
         if (tiles != null) tiles.close();
+        if (heads != null) heads.close();
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         boolean ja = sender instanceof org.bukkit.entity.Player p && p.locale().getLanguage().equals("ja");
-        sender.sendMessage("FeatherMap: " + tiles.stats(ja));
+        String ahead = premaker == null ? "" : ja ? "、先に作る残り " + premaker.left() + " 枚" : ", " + premaker.left() + " left to make ahead";
+        sender.sendMessage("FeatherMap: " + tiles.stats(ja) + ahead);
         return true;
     }
 }

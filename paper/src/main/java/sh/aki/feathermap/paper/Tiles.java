@@ -198,6 +198,18 @@ final class Tiles {
         });
     }
 
+    /** Whether the tile is made and up to date (or has nothing in it), so nothing would be done for it. Any thread. */
+    boolean done(String world, int tx, int tz) {
+        String key = key(world, tx, tz);
+        if (nothing.contains(key)) return true;
+        return !stale.contains(key) && fresh(root.resolve(world).resolve(tx + "_" + tz + ".bin"));
+    }
+
+    /** How many tiles and far views are being made right now. */
+    int busy() {
+        return making.size() + makingFar.size();
+    }
+
     private Path farFile(World world, int tx, int tz) {
         return root.resolve(world.getName()).resolve(tx + "_" + tz + ".far" + FarBuilder.VERSION);
     }

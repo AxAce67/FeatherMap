@@ -14,9 +14,11 @@ final class Live {
     private volatile String worlds = "[]";
     private volatile String players = "[]";
     private final boolean showPlayers;
+    private final Heads heads;
 
-    Live(boolean showPlayers) {
+    Live(boolean showPlayers, Heads heads) {
         this.showPlayers = showPlayers;
+        this.heads = heads;
     }
 
     String worlds() {
@@ -46,6 +48,7 @@ final class Live {
         if (showPlayers) {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (hidden(player)) continue;
+                heads.want(player);
                 if (p.length() > 1) p.append(',');
                 Location l = player.getLocation();
                 p.append("{\"name\":").append(quote(player.getName()))

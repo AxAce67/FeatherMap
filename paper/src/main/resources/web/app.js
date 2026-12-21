@@ -445,13 +445,24 @@ function placeLabels() {
     const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
     if (cw <= 0) continue;
     let el = labels.get(p.uuid);
-    if (!el) { el = document.createElement('div'); el.className = 'label'; $('labels').append(el); labels.set(p.uuid, el); }
-    el.textContent = p.name;
+    if (!el) {
+      el = document.createElement('div'); el.className = 'label';
+      el.append(face(p), document.createElement('span'));
+      $('labels').append(el); labels.set(p.uuid, el);
+    }
+    el.lastChild.textContent = p.name;
     el.style.left = ((cx / cw) * 0.5 + 0.5) * canvas.clientWidth + 'px';
     el.style.top = (0.5 - (cy / cw) * 0.5) * canvas.clientHeight + 'px';
     seen.add(p.uuid);
   }
   for (const [id, el] of labels) if (!seen.has(id)) { el.remove(); labels.delete(id); }
+}
+// The player's face from the server; left out if the server has none.
+function face(p) {
+  const img = document.createElement('img');
+  img.className = 'face'; img.alt = ''; img.src = 'api/head/' + p.uuid + '.png';
+  img.onerror = () => img.remove();
+  return img;
 }
 function showList() {
   const list = $('list');
@@ -462,7 +473,7 @@ function showList() {
   }
   for (const p of here) {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = p.name;
+    b.type = 'button'; b.append(face(p), p.name);
     b.onclick = () => { cam.x = p.x; cam.z = p.z; cam.y = p.y; cam.dist = Math.min(cam.dist, 80); moved(); };
     list.append(b);
   }

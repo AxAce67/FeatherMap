@@ -35,16 +35,18 @@ final class WebServer {
     private final ExecutorService threads;
     private final Tiles tiles;
     private final Live live;
+    private final Heads heads;
     private final Assets assets;
     private final Logger log;
     private final java.nio.file.Path custom;
 
     /** {@code custom}: a folder whose files replace the built-in page files of the same name, if present. */
-    WebServer(String bind, int port, Tiles tiles, Live live, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
+    WebServer(String bind, int port, Tiles tiles, Live live, Heads heads, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
         this.assets = assets;
         this.custom = custom;
         this.tiles = tiles;
         this.live = live;
+        this.heads = heads;
         this.log = log;
         AtomicInteger n = new AtomicInteger();
         threads = Executors.newFixedThreadPool(8, r -> {
@@ -82,6 +84,7 @@ final class WebServer {
             if (path.equals("/api/worlds")) json(ex, live.worlds());
             else if (path.equals("/api/changes")) changes(ex);
             else if (path.equals("/api/players")) json(ex, live.players());
+            else if (path.startsWith("/api/head/")) head(ex, path.substring(10));
             else if (path.equals("/api/atlas.png")) asset(ex, Assets.Files3::atlasPng, "image/png");
             else if (path.equals("/api/atlas.json")) asset(ex, Assets.Files3::atlasJson, "application/json");
             else if (path.equals("/api/biomes.json")) asset(ex, Assets.Files3::biomesJson, "application/json");
@@ -186,6 +189,22 @@ final class WebServer {
         byte[] body = bytes.toByteArray();
         zipped.put(file, new Object[] {tag, body});
         return body;
+    }
+
+    /** /api/head/&lt;uuid&gt;.png: a player's face, 8 by 8. */
+    private void head(HttpExchange ex, String rest) throws IOException {
+        byte[] png = null;
+        try {
+            png = heads.face(java.util.UUID.fromString(rest.endsWith(".png") ? rest.substring(0, rest.length() - 4) : rest));
+        } catch (IllegalArgumentException e) {
+            // not an id
+        }
+        if (png == null) {
+            send(ex, 404, "text/plain", new byte[0]);
+            return;
+        }
+        ex.getResponseHeaders().set("Cache-Control", "max-age=3600");
+        send(ex, 200, "image/png", png);
     }
 
     private void json(HttpExchange ex, String body) throws IOException {

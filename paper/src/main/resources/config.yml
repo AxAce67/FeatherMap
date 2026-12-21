@@ -21,5 +21,10 @@ main-thread-ms-per-tick: 2.0
 # event (WorldEdit and similar tools). 0 = never.
 refresh-minutes: 360
 
+# Make tiles ahead of time for all land already generated (nearest the spawn first), only while nobody is waiting
+# for one, so the map opens quickly everywhere. Land made later (by players or a pre-generator like Chunky) is picked
+# up within a few minutes.
+premake: true
+
 # Show players on the map (spectators, invisible and vanished players are always hidden).
 show-players: true

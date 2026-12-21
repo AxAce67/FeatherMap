@@ -71,6 +71,12 @@ final class Assets {
         this.log = log;
     }
 
+    /** The game's own files, kept after the pictures are made; {@code null} if never downloaded. */
+    Path gameJar() {
+        Path jar = dir.resolve("minecraft-" + Bukkit.getMinecraftVersion() + ".jar");
+        return Files.isRegularFile(jar) ? jar : null;
+    }
+
     /** The files, or {@code null} while they are not made (or the owner has not agreed to the download). */
     Files3 ready() {
         return ready;
