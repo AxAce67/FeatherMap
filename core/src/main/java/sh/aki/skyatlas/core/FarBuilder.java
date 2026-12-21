@@ -11,16 +11,20 @@ import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * Packs the far view of one 32×32 tile: for each 2×2 blocks, only the highest block you would see from above and
- * its height. The browser draws it as simple terrain far away, and in place of a tile still loading. Small grass and
- * flowers are skipped; leaves, water and snow count. The format is described in docs/設計.md.
+ * Packs the far view of one 32×32 tile. For each 2×2 blocks it keeps three layers, so it still reads like the place:
+ * the ground (the highest of the four columns), the water surface over it if any (its depth gives the water's
+ * colour), and the tree tops (leaves) floating above, with how thick they are. Small plants and tree trunks are
+ * skipped. The browser draws it as simple terrain far away, and in place of a tile still loading. The format is
+ * described in docs/設計.md.
  */
 public final class FarBuilder {
 
     /** Blocks per sample along x and z. */
     public static final int STEP = 2;
     public static final int SAMPLES = TileBuilder.SIZE / STEP;
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
+    /** Most leaf thickness sent; trees are rarely thicker, and the far view needs no more. */
+    static final int MAX_CANOPY = 6;
     private static final byte[] MAGIC = {'S', 'K', 'F', '0' + VERSION};
 
     private final int minY;
@@ -29,34 +33,77 @@ public final class FarBuilder {
         this.minY = minY;
     }
 
-    /** One sample: the kind on top (null if nothing), its height, and the biome there. */
-    public record Sample(Kind kind, int top, String biome) {}
+    /**
+     * One sample. {@code ground} is null where nothing was found. {@code water} is the surface y, or
+     * {@link Integer#MIN_VALUE} if there is no water over the ground. {@code canopy} is null without leaves.
+     */
+    public record Sample(Kind ground, int groundY, String biome, int water, Kind canopy, int canopyY, int canopyThickness) {}
 
     /** Every sample, z-major. */
     public List<Sample> samples(TileSource source) {
         List<Sample> out = new ArrayList<>(SAMPLES * SAMPLES);
         for (int sz = 0; sz < SAMPLES; sz++) {
             for (int sx = 0; sx < SAMPLES; sx++) {
-                Kind best = null;
-                int bestY = Integer.MIN_VALUE, bx = sx * STEP, bz = sz * STEP;
+                Kind ground = null, canopy = null;
+                int groundY = Integer.MIN_VALUE, gx = 0, gz = 0, water = Integer.MIN_VALUE;
+                int canopyY = Integer.MIN_VALUE, thick = 0;
                 for (int i = 0; i < STEP * STEP; i++) {
                     int x = sx * STEP + i % STEP, z = sz * STEP + i / STEP;
-                    int top = source.top(x, z);
-                    for (int y = top; y >= minY && y > bestY; y--) {
+                    int surface = Integer.MIN_VALUE;
+                    for (int y = source.top(x, z); y >= minY; y--) {
                         Kind k = source.kind(x, y, z);
                         if (k == null || k.shape() == Kind.PLANT || k == Kind.HIDDEN) continue;
-                        best = k;
-                        bestY = y;
-                        bx = x;
-                        bz = z;
+                        if (k.shape() == Kind.LEAVES) {
+                            if (y > canopyY) {
+                                int t = 1;
+                                while (t < MAX_CANOPY && isLeaves(source.kind(x, y - t, z))) t++;
+                                canopy = k;
+                                canopyY = y;
+                                thick = t;
+                            }
+                            continue;
+                        }
+                        if (trunk(k)) continue;
+                        if (k.name().equals("minecraft:water")) {
+                            if (surface == Integer.MIN_VALUE) surface = y;
+                            continue;
+                        }
+                        if (k.wet() && surface == Integer.MIN_VALUE && isWater(source.kind(x, y + 1, z))) surface = y + 1;
+                        if (y > groundY) {
+                            ground = k;
+                            groundY = y;
+                            gx = x;
+                            gz = z;
+                            water = surface;
+                        }
                         break;
                     }
                 }
-                out.add(best == null ? new Sample(null, minY, "minecraft:plains")
-                        : new Sample(best, bestY, source.biome(bx, bestY, bz)));
+                if (ground == null) {
+                    out.add(new Sample(null, minY, "minecraft:plains", Integer.MIN_VALUE, null, 0, 0));
+                    continue;
+                }
+                if (canopyY <= groundY) canopy = null;
+                out.add(new Sample(ground, groundY, source.biome(gx, groundY, gz), water,
+                        canopy, canopy == null ? 0 : canopyY, canopy == null ? 0 : thick));
             }
         }
         return out;
+    }
+
+    private static boolean isLeaves(Kind k) {
+        return k != null && k.shape() == Kind.LEAVES;
+    }
+
+    private static boolean isWater(Kind k) {
+        return k != null && k.name().equals("minecraft:water");
+    }
+
+    /** Tree trunks: skipped, so forests show the ground under their leaves. */
+    private static boolean trunk(Kind k) {
+        String n = k.name();
+        return n.endsWith("_log") || n.endsWith("_wood") || n.endsWith("_stem") || n.endsWith("_hyphae")
+                || n.equals("minecraft:mangrove_roots");
     }
 
     public byte[] build(int tileX, int tileZ, TileSource source) {
@@ -65,11 +112,14 @@ public final class FarBuilder {
         List<Kind> kinds = new ArrayList<>();
         List<String> biomes = new ArrayList<>();
         for (Sample s : samples) {
-            if (s.kind() == null) continue;
-            kindIndex.computeIfAbsent(s.kind().name(), n -> {
-                kinds.add(s.kind());
-                return kinds.size() - 1;
-            });
+            if (s.ground() == null) continue;
+            for (Kind k : new Kind[] {s.ground(), s.canopy()}) {
+                if (k == null) continue;
+                kindIndex.computeIfAbsent(k.name(), n -> {
+                    kinds.add(k);
+                    return kinds.size() - 1;
+                });
+            }
             biomeIndex.computeIfAbsent(s.biome(), b -> {
                 biomes.add(b);
                 return biomes.size() - 1;
@@ -87,19 +137,25 @@ public final class FarBuilder {
                 out.writeByte(k.rgb() >> 16);
                 out.writeByte(k.rgb() >> 8);
                 out.writeByte(k.rgb());
-                out.writeByte(k.shape());
-                out.writeByte(k.height());
             }
             TileBuilder.varint(out, biomes.size());
             for (String b : biomes) out.writeUTF(b);
             for (Sample s : samples) {
-                if (s.kind() == null) {
+                if (s.ground() == null) {
                     out.writeByte(0);
                     continue;
                 }
-                TileBuilder.varint(out, kindIndex.get(s.kind().name()) + 1);
-                TileBuilder.varint(out, s.top() - minY);
+                TileBuilder.varint(out, kindIndex.get(s.ground().name()) + 1);
+                TileBuilder.varint(out, s.groundY() - minY);
                 TileBuilder.varint(out, biomeIndex.get(s.biome()));
+                TileBuilder.varint(out, s.water() == Integer.MIN_VALUE ? 0 : s.water() - s.groundY());
+                if (s.canopy() == null) {
+                    out.writeByte(0);
+                } else {
+                    TileBuilder.varint(out, kindIndex.get(s.canopy().name()) + 1);
+                    TileBuilder.varint(out, s.canopyY() - s.groundY());
+                    TileBuilder.varint(out, s.canopyThickness());
+                }
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);

@@ -180,7 +180,7 @@ final class Tiles {
     }
 
     private Path farFile(World world, int tx, int tz) {
-        return root.resolve(world.getName()).resolve(tx + "_" + tz + ".far");
+        return root.resolve(world.getName()).resolve(tx + "_" + tz + ".far" + FarBuilder.VERSION);
     }
 
     /** The tile's far view, made first if needed; completes with {@code null} if none of its chunks were generated. */

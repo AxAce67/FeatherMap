@@ -24,8 +24,8 @@ let worlds = [], world = null, savedPitch = 0.75;
 // Full blocks are worth it only while a block is a few pixels or more on screen: the farther the camera, the smaller
 // this circle, and from high up everything is the far view.
 function nearRadius() {
-  const eye = touch ? 200 : 280;
-  return Math.min(touch ? 112 : 176, Math.sqrt(Math.max(0, eye * eye - cam.dist * cam.dist)));
+  const eye = touch ? 250 : 280;
+  return Math.min(touch ? 128 : 176, Math.sqrt(Math.max(0, eye * eye - cam.dist * cam.dist)));
 }
 function viewRadius() {
   return Math.min(touch ? 640 : 960, 192 + cam.dist * 2.5);
