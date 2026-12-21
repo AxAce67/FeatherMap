@@ -34,11 +34,13 @@ final class WebServer {
     private final ExecutorService threads;
     private final Tiles tiles;
     private final Live live;
+    private final Assets assets;
     private final Logger log;
     private final java.nio.file.Path custom;
 
     /** {@code custom}: a folder whose files replace the built-in page files of the same name, if present. */
-    WebServer(String bind, int port, Tiles tiles, Live live, Logger log, java.nio.file.Path custom) throws IOException {
+    WebServer(String bind, int port, Tiles tiles, Live live, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
+        this.assets = assets;
         this.custom = custom;
         this.tiles = tiles;
         this.live = live;
@@ -70,6 +72,9 @@ final class WebServer {
             if (path.startsWith("/api/tile/")) tile(ex, path.substring(10));
             else if (path.equals("/api/worlds")) json(ex, live.worlds());
             else if (path.equals("/api/players")) json(ex, live.players());
+            else if (path.equals("/api/atlas.png")) asset(ex, Assets.Files3::atlasPng, "image/png");
+            else if (path.equals("/api/atlas.json")) asset(ex, Assets.Files3::atlasJson, "application/json");
+            else if (path.equals("/api/biomes.json")) asset(ex, Assets.Files3::biomesJson, "application/json");
             else page(ex, path);
         } catch (IOException e) {
             // The viewer closed the page or lost the connection; nothing to do.
@@ -94,6 +99,24 @@ final class WebServer {
         String type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "text/html";
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
         send(ex, 200, type + "; charset=utf-8", body);
+    }
+
+    /** A texture file, or 404 while there are none (the page then uses plain colours). */
+    private void asset(HttpExchange ex, java.util.function.Function<Assets.Files3, java.nio.file.Path> pick, String type) throws IOException {
+        Assets.Files3 files = assets.ready();
+        if (files == null) {
+            send(ex, 404, "text/plain", new byte[0]);
+            return;
+        }
+        java.nio.file.Path file = pick.apply(files);
+        String tag = "\"" + Files.getLastModifiedTime(file).toMillis() + "\"";
+        ex.getResponseHeaders().set("Cache-Control", "no-cache");
+        ex.getResponseHeaders().set("ETag", tag);
+        if (tag.equals(ex.getRequestHeaders().getFirst("If-None-Match"))) {
+            send(ex, 304, null, null);
+            return;
+        }
+        send(ex, 200, type, Files.readAllBytes(file));
     }
 
     private void json(HttpExchange ex, String body) throws IOException {

@@ -8,4 +8,7 @@ public interface TileSource {
 
     /** The highest y that may hold a block in this column; below {@link TileBuilder#minY} if the column is empty. */
     int top(int x, int z);
+
+    /** The biome at this height in the column, such as "minecraft:plains"; grass, leaves and water take its colours. */
+    String biome(int x, int y, int z);
 }

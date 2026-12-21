@@ -56,19 +56,27 @@ function eyeOffset() {
 let prog, loc;
 function setupGL() {
   const vs = `#version 300 es
-    in vec3 aPos; in vec4 aCol;
-    uniform mat4 uVP; uniform vec3 uOrigin; uniform vec3 uEye; uniform vec2 uFog;
-    out vec4 vCol; out float vFog;
+    in vec3 aPos; in vec2 aUV; in vec4 aCol;
+    uniform mat4 uVP; uniform vec3 uOrigin; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uAtlas;
+    out vec4 vCol; out float vFog; out vec2 vUV; out float vTex;
     void main() {
       vec3 p = aPos / 16.0 + uOrigin;
       gl_Position = uVP * vec4(p, 1.0);
       vCol = aCol;
+      vTex = aUV.x < 65000.0 ? 1.0 : 0.0;
+      vUV = aUV / uAtlas;
       vFog = clamp((length(p.xz - uEye.xz) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     }`;
   const fs = `#version 300 es
     precision mediump float;
-    in vec4 vCol; in float vFog; uniform vec3 uSky; out vec4 o;
-    void main() { o = vec4(mix(vCol.rgb, uSky, vFog), vCol.a); }`;
+    in vec4 vCol; in float vFog; in vec2 vUV; in float vTex;
+    uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; out vec4 o;
+    void main() {
+      vec4 c = vCol;
+      if (vTex > 0.5) { vec4 t = texture(uTex, vUV); c = vec4(t.rgb * vCol.rgb, vCol.a < 0.98 ? vCol.a : t.a); }
+      if (c.a < uCut) discard;
+      o = vec4(mix(c.rgb, uSky, vFog), c.a);
+    }`;
   const sh = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src); gl.compileShader(s);
@@ -81,8 +89,9 @@ function setupGL() {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   loc = {};
-  for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky']) loc[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky', 'uAtlas', 'uTex', 'uCut']) loc[n] = gl.getUniformLocation(prog, n);
   loc.aPos = gl.getAttribLocation(prog, 'aPos');
+  loc.aUV = gl.getAttribLocation(prog, 'aUV');
   loc.aCol = gl.getAttribLocation(prog, 'aCol');
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
@@ -97,9 +106,11 @@ function upload(part) {
   gl.bindBuffer(gl.ARRAY_BUFFER, vb);
   gl.bufferData(gl.ARRAY_BUFFER, part.v, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(loc.aPos);
-  gl.vertexAttribPointer(loc.aPos, 3, gl.SHORT, false, 12, 0);
+  gl.vertexAttribPointer(loc.aPos, 3, gl.SHORT, false, 16, 0);
+  gl.enableVertexAttribArray(loc.aUV);
+  gl.vertexAttribPointer(loc.aUV, 2, gl.UNSIGNED_SHORT, false, 16, 6);
   gl.enableVertexAttribArray(loc.aCol);
-  gl.vertexAttribPointer(loc.aCol, 4, gl.UNSIGNED_BYTE, true, 12, 8);
+  gl.vertexAttribPointer(loc.aCol, 4, gl.UNSIGNED_BYTE, true, 16, 12);
   const ib = gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, part.i, gl.STATIC_DRAW);
@@ -202,6 +213,11 @@ function frame() {
   gl.uniform3fv(loc.uEye, eye);
   gl.uniform2f(loc.uFog, r * 0.65, r);
   gl.uniform3fv(loc.uSky, SKY);
+  gl.uniform2f(loc.uAtlas, atlasSize[0] * 8, atlasSize[1] * 8);
+  gl.uniform1i(loc.uTex, 0);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+  gl.uniform1f(loc.uCut, 0.5);
   const ready = [...tiles.values()].filter(t => t.state === 'ready');
   const draw = (t, part) => {
     gl.uniform3f(loc.uOrigin, t.tx * S - cam.x, -cam.y, t.tz * S - cam.z);
@@ -217,6 +233,7 @@ function frame() {
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(false);
+  gl.uniform1f(loc.uCut, 0.02);
   for (const t of ready.filter(t => t.clear).sort((a, b) => dist(b) - dist(a))) draw(t, t.clear);
   gl.depthMask(true);
   gl.bindVertexArray(null);
@@ -373,10 +390,49 @@ function openWorld(w, at) {
   moved();
 }
 
+// ---- block pictures ----
+let atlasTexture = null, atlasSize = [16, 16];
+
+// The block pictures and biome colours, if the server has them; without them the map uses plain colours.
+async function loadTextures() {
+  const get = async url => {
+    try {
+      const r = await fetch(url);
+      return r.ok ? r : null;
+    } catch (e) { return null; }
+  };
+  const [atlasRes, biomesRes] = await Promise.all([get('api/atlas.json'), get('api/biomes.json')]);
+  const biomes = biomesRes ? await biomesRes.json() : {};
+  let atlas = atlasRes ? await atlasRes.json() : null;
+  atlasTexture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  if (atlas) {
+    const img = new Image();
+    img.src = 'api/atlas.png';
+    try {
+      await img.decode();
+      gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      // Sharp pixels up close; smaller copies far away so the ground does not shimmer.
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
+      atlasSize = atlas.size;
+    } catch (e) {
+      atlas = null;
+    }
+  }
+  worker.postMessage({ type: 'meta', atlas, biomes });
+}
+
 // ---- start ----
 async function start() {
   if (!gl) { $('nogl').textContent = T.nogl; $('nogl').hidden = false; return; }
   setupGL();
+  await loadTextures();
   worlds = await (await fetch('api/worlds')).json();
   for (const w of worlds) {
     const o = document.createElement('option');

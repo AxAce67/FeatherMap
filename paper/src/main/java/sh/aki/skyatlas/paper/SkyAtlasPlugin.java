@@ -21,6 +21,8 @@ public final class SkyAtlasPlugin extends JavaPlugin {
         tiles = new Tiles(this, getDataFolder().toPath().resolve("tiles"),
                 Math.max(1, c.getInt("render-threads", 1)),
                 Math.max(0.2, c.getDouble("main-thread-ms-per-tick", 2.0)));
+        Assets assets = new Assets(getDataFolder().toPath().resolve("textures"), getLogger());
+        assets.start(c.getBoolean("textures.accept-download", false));
         Live live = new Live(c.getBoolean("show-players", true));
         live.refresh();
         Bukkit.getScheduler().runTaskTimer(this, live::refresh, 20, 20);
@@ -29,7 +31,7 @@ public final class SkyAtlasPlugin extends JavaPlugin {
         String bind = c.getString("web.bind", "0.0.0.0");
         int port = c.getInt("web.port", 8190);
         try {
-            web = new WebServer(bind, port, tiles, live, getLogger(), getDataFolder().toPath().resolve("web"));
+            web = new WebServer(bind, port, tiles, live, assets, getLogger(), getDataFolder().toPath().resolve("web"));
             getLogger().info("Map ready on port " + port);
         } catch (IOException e) {
             getLogger().log(Level.SEVERE, "Could not open the map on port " + port + "; change web.port in config.yml", e);

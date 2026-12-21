@@ -32,6 +32,11 @@ class TileBuilderTest {
         public int top(int x, int z) {
             return Math.max(Math.max(ground[z * 32 + x], sea), leavesAt);
         }
+
+        @Override
+        public String biome(int x, int y, int z) {
+            return x < 16 ? "minecraft:plains" : "minecraft:ocean";
+        }
     }
 
     static int[] flat(int h) {
@@ -75,12 +80,19 @@ class TileBuilderTest {
     void packedTileReadsBack() throws IOException {
         byte[] packed = new TileBuilder(-64).build(3, -2, new Terrain(flat(50), 62, -100));
         try (var in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(packed)))) {
-            assertArrayEquals(new byte[] {'S', 'K', 'A', '1'}, in.readNBytes(4));
+            assertArrayEquals(new byte[] {'S', 'K', 'A', '2'}, in.readNBytes(4));
             assertEquals(3, in.readInt());
             assertEquals(-2, in.readInt());
             assertEquals(-64, in.readShort());
             assertEquals(2, in.readByte());
             assertEquals("minecraft:water", in.readUTF());
+            in.readNBytes(5);
+            assertEquals("minecraft:stone", in.readUTF());
+            in.readNBytes(5);
+            assertEquals(2, in.readByte());
+            assertEquals("minecraft:plains", in.readUTF());
+            assertEquals("minecraft:ocean", in.readUTF());
+            assertEquals(0, in.readByte()); // first column: plains
         }
         assertTrue(packed.length < 1000, "flat sea tile should be tiny, was " + packed.length);
     }

@@ -5,14 +5,20 @@ const S = 32;
 const BOX = 0, CLEAR = 1, LEAVES = 2, PLANT = 3;
 const WATERY = /kelp|seagrass|coral(?!_block)|sea_pickle/;
 const UNKNOWN = -1; // below what the server sent: treated as solid ground
+const SIDES = ['up', 'down', 'north', 'south', 'east', 'west'];
+const UP = 0, DOWN = 1, NORTH = 2;
+const NO_TEXTURE = 65535;
 
 let world = null;
+let atlas = null;   // { size: [w, h], blocks: { name: { f: [6 slots], t: [6 tints] } } } or null: plain colours
+let biomes = {};    // name -> [grass, foliage, water]
 const tiles = new Map();
 const key = (tx, tz) => tx + ',' + tz;
 
 onmessage = e => {
   const m = e.data;
-  if (m.type === 'world') { world = m.world; tiles.clear(); }
+  if (m.type === 'meta') { atlas = m.atlas; biomes = m.biomes || {}; }
+  else if (m.type === 'world') { world = m.world; tiles.clear(); }
   else if (m.type === 'load') {
     const w = world;
     load(w, m.tx, m.tz).catch(err => {
@@ -64,7 +70,7 @@ async function load(w, tx, tz) {
 
 function decode(buf) {
   const v = new DataView(buf);
-  let p = 4; // "SKA1"
+  let p = 4; // "SKA2"
   const tx = v.getInt32(p); p += 4;
   const tz = v.getInt32(p); p += 4;
   const minY = v.getInt16(p); p += 2;
@@ -74,17 +80,27 @@ function decode(buf) {
     return r;
   };
   const text = new TextDecoder();
+  const utf = () => {
+    const len = v.getUint16(p); p += 2;
+    const s = text.decode(new Uint8Array(buf, p, len)); p += len;
+    return s;
+  };
   const kinds = [];
   for (let n = varint(); n > 0; n--) {
-    const len = v.getUint16(p); p += 2;
-    const name = text.decode(new Uint8Array(buf, p, len)); p += len;
+    const name = utf();
     const r = v.getUint8(p++), g = v.getUint8(p++), b = v.getUint8(p++);
     const shape = v.getUint8(p++), height = v.getUint8(p++);
-    kinds.push({ name, r, g, b, shape, height, full: shape === BOX && height === 16 });
+    const tex = atlas && atlas.blocks[name];
+    kinds.push({ name, r, g, b, shape, height, full: shape === BOX && height === 16, tex, tint: tex ? null : plainTint(name) });
   }
+  const biomeNames = [];
+  for (let n = varint(); n > 0; n--) biomeNames.push(utf());
+  const colours = biomeNames.map(b => biomes[b] || biomes['minecraft:plains'] || null);
+  const biome = new Uint16Array(S * S);
   const runs = [];
   let yLo = Infinity, yHi = -Infinity;
   for (let c = 0; c < S * S; c++) {
+    biome[c] = varint();
     const col = [];
     for (let n = varint(); n > 0; n--) {
       const top = varint() + minY, len = varint(), k = varint();
@@ -108,7 +124,16 @@ function decode(buf) {
       for (let y = col[i]; y > col[i] - col[i + 1]; y--) cells[((y - yLo) * S * S) + c] = col[i + 2] + 1;
     }
   }
-  return { tx, tz, kinds, yLo, yHi, cells, lo, top };
+  return { tx, tz, kinds, yLo, yHi, cells, lo, top, biome, colours };
+}
+
+// Without textures, the plain colour of grass, leaves and water still follows the biome.
+function plainTint(name) {
+  if (name === 'minecraft:water') return 3;
+  if (/^minecraft:(spruce|birch|cherry|azalea|flowering_azalea|pale_oak)_leaves$/.test(name)) return 0;
+  if (name.endsWith('_leaves') || name === 'minecraft:vine') return 2;
+  if (/^minecraft:(grass_block|short_grass|tall_grass|fern|large_fern)$/.test(name)) return 1;
+  return 0;
 }
 
 // Cell at tile-local x, z (may step one tile over): kind index + 1, 0 for air, UNKNOWN below what was sent.
@@ -140,17 +165,22 @@ function columnLow(tx, tz, x, z) {
 
 // ---- building the shapes ----
 
+// Vertex: x, y, z (int16, sixteenths of a block), u, v (uint16, eighths of an atlas pixel), 2 spare bytes, r, g, b, a.
+const STRIDE = 16;
 class Mesh {
-  constructor() { this.v = new ArrayBuffer(1 << 16); this.n = 0; this.i16 = new Int16Array(this.v); this.u8 = new Uint8Array(this.v); }
-  vertex(x, y, z, r, g, b, a) {
-    if ((this.n + 1) * 12 > this.v.byteLength) {
-      const bigger = new ArrayBuffer(this.v.byteLength * 2);
-      new Uint8Array(bigger).set(this.u8);
-      this.v = bigger; this.i16 = new Int16Array(bigger); this.u8 = new Uint8Array(bigger);
-    }
-    const o = this.n * 6;
+  constructor() { this.grow(1 << 16); this.n = 0; }
+  grow(bytes) {
+    const old = this.u8;
+    this.v = new ArrayBuffer(bytes);
+    this.i16 = new Int16Array(this.v); this.u16 = new Uint16Array(this.v); this.u8 = new Uint8Array(this.v);
+    if (old) this.u8.set(old);
+  }
+  vertex(x, y, z, u, v, r, g, b, a) {
+    if ((this.n + 1) * STRIDE > this.v.byteLength) this.grow(this.v.byteLength * 2);
+    const o = this.n * 8;
     this.i16[o] = x; this.i16[o + 1] = y; this.i16[o + 2] = z;
-    const c = this.n * 12 + 8;
+    this.u16[o + 3] = u; this.u16[o + 4] = v;
+    const c = this.n * STRIDE + 12;
     this.u8[c] = r; this.u8[c + 1] = g; this.u8[c + 2] = b; this.u8[c + 3] = a;
     this.n++;
   }
@@ -161,14 +191,48 @@ class Mesh {
       const b = q * 4, o = q * 6;
       idx[o] = b; idx[o + 1] = b + 1; idx[o + 2] = b + 2; idx[o + 3] = b; idx[o + 4] = b + 2; idx[o + 5] = b + 3;
     }
-    return { v: this.v.slice(0, this.n * 12), i: idx.buffer };
+    return { v: this.v.slice(0, this.n * STRIDE), i: idx.buffer };
   }
 }
 
 // Brightness of each side, so shapes read clearly without real lighting.
-const SHADE = { up: 1.0, down: 0.5, north: 0.8, south: 0.8, east: 0.66, west: 0.66 };
+const SHADE = [1.0, 0.5, 0.8, 0.8, 0.66, 0.66];
 // Darkening at corners where blocks meet (0 = open, 3 = tucked in).
 const AO = [1.0, 0.86, 0.74, 0.62];
+
+// Corners of each side (in sixteenths, h = height of the block) and where each corner sits on the picture (0..16).
+function corners(side, X, Y, Z, H, h) {
+  const X1 = X + 16, Z1 = Z + 16, t = 16 - h;
+  switch (side) {
+    case UP: return [[X, H, Z, 0, 0], [X1, H, Z, 16, 0], [X1, H, Z1, 16, 16], [X, H, Z1, 0, 16]];
+    case DOWN: return [[X, Y, Z, 0, 16], [X, Y, Z1, 0, 0], [X1, Y, Z1, 16, 0], [X1, Y, Z, 16, 16]];
+    case NORTH: return [[X, Y, Z, 16, 16], [X1, Y, Z, 0, 16], [X1, H, Z, 0, t], [X, H, Z, 16, t]];
+    case 3: return [[X, Y, Z1, 0, 16], [X, H, Z1, 0, t], [X1, H, Z1, 16, t], [X1, Y, Z1, 16, 16]];
+    case 4: return [[X1, Y, Z, 16, 16], [X1, Y, Z1, 0, 16], [X1, H, Z1, 0, t], [X1, H, Z, 16, t]];
+    case 5: return [[X, Y, Z, 0, 16], [X, H, Z, 0, t], [X, H, Z1, 16, t], [X, Y, Z1, 16, 16]];
+  }
+}
+
+// Atlas position of a picture corner, kept an eighth of a pixel inside so the neighbouring picture never bleeds in.
+function uv(slot, u, v) {
+  if (slot < 0) return [NO_TEXTURE, NO_TEXTURE];
+  const cols = atlas.size[0] / 16;
+  const inset = q => q === 0 ? 1 : q === 16 ? 127 : q * 8;
+  return [(slot % cols) * 128 + inset(u), Math.floor(slot / cols) * 128 + inset(v)];
+}
+
+// The colour a side is multiplied by: the biome colour for tinted sides, white for plain textures,
+// or the block's own colour when there is no texture.
+function baseColour(kind, side, t, c) {
+  const tint = kind.tex ? kind.tex.t[side] : kind.tint;
+  const b = t.colours[t.biome[c]];
+  let rgb = null;
+  if (tint >= 16) rgb = tint & 0xffffff;
+  else if (tint >= 1 && tint <= 3 && b) rgb = b[tint - 1];
+  if (rgb !== null) return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
+  if (kind.tex && kind.tex.f[side] >= 0) return [255, 255, 255];
+  return [kind.r, kind.g, kind.b];
+}
 
 function hides(nk, kind, t, tx, tz, nx, nz) {
   if (nk === UNKNOWN) return true;
@@ -193,27 +257,17 @@ function build(tx, tz) {
   const t = tiles.get(key(tx, tz));
   const solid = new Mesh(), clear = new Mesh();
 
-  // Four corners of a face, in sixteenths, given its side.
-  const quad = (m, side, x, y, z, h, col, shade, ao) => {
-    const X = x * 16, Y = y * 16, Z = z * 16, H = Y + h;
-    const a = col.a;
-    const c = i => {
-      const f = shade * (ao ? ao[i] : 1);
-      return [Math.round(col.r * f), Math.round(col.g * f), Math.round(col.b * f)];
-    };
-    let p;
-    switch (side) {
-      case 'up': p = [[X, H, Z], [X + 16, H, Z], [X + 16, H, Z + 16], [X, H, Z + 16]]; break;
-      case 'down': p = [[X, Y, Z], [X, Y, Z + 16], [X + 16, Y, Z + 16], [X + 16, Y, Z]]; break;
-      case 'north': p = [[X, Y, Z], [X + 16, Y, Z], [X + 16, H, Z], [X, H, Z]]; break;
-      case 'south': p = [[X, Y, Z + 16], [X, H, Z + 16], [X + 16, H, Z + 16], [X + 16, Y, Z + 16]]; break;
-      case 'west': p = [[X, Y, Z], [X, H, Z], [X, H, Z + 16], [X, Y, Z + 16]]; break;
-      case 'east': p = [[X + 16, Y, Z], [X + 16, Y, Z + 16], [X + 16, H, Z + 16], [X + 16, H, Z]]; break;
-    }
+  const quad = (m, side, x, y, z, h, kind, c, alpha, shade, ao) => {
+    const slot = kind.tex ? kind.tex.f[side] : -1;
+    const [r, g, b] = baseColour(kind, side, t, c);
+    const p = corners(side, x * 16, y * 16, z * 16, y * 16 + h, h);
     // Turn the split so corner shading does not show a crease.
-    let order = [0, 1, 2, 3];
-    if (ao && ao[0] + ao[2] < ao[1] + ao[3]) order = [1, 2, 3, 0];
-    for (const i of order) { const [r, g, b] = c(i); m.vertex(p[i][0], p[i][1], p[i][2], r, g, b, a); }
+    const order = ao && ao[0] + ao[2] < ao[1] + ao[3] ? [1, 2, 3, 0] : [0, 1, 2, 3];
+    for (const i of order) {
+      const f = shade * (ao ? ao[i] : 1);
+      const [u, v] = uv(slot, p[i][3], p[i][4]);
+      m.vertex(p[i][0], p[i][1], p[i][2], u, v, Math.round(r * f), Math.round(g * f), Math.round(b * f), alpha);
+    }
   };
 
   const upAO = (x, y, z) => {
@@ -225,6 +279,8 @@ function build(tx, tz) {
     return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
   };
 
+  const NEIGHBOURS = [[NORTH, 0, -1], [3, 0, 1], [5, -1, 0], [4, 1, 0]];
+
   for (let z = 0; z < S; z++) {
     for (let x = 0; x < S; x++) {
       const c = z * S + x;
@@ -233,28 +289,35 @@ function build(tx, tz) {
         const k = t.cells[(y - t.yLo) * S * S + c];
         if (!k) continue;
         const kind = t.kinds[k - 1];
-        const col = { r: kind.r, g: kind.g, b: kind.b, a: kind.shape === CLEAR ? 205 : 255 };
+        if (kind.shape === PLANT) { plant(solid, x, y, z, kind, t, c); continue; }
         const m = kind.shape === CLEAR ? clear : solid;
-        if (kind.shape === PLANT) { plant(solid, x, y, z, col); continue; }
+        // Water uses its own see-through amount (below 250 tells the page to ignore the picture's); glass keeps the picture's.
+        const alpha = kind.name === 'minecraft:water' ? 215 : kind.shape === CLEAR && !kind.tex ? 205 : 255;
         let h = kind.height;
         const above = cell(t, tx, tz, x, y + 1, z);
-        if (kind.shape === CLEAR && kind.name === 'minecraft:water' && !(above > 0 && t.kinds[above - 1].name === kind.name)) h = 14;
-        if (h < 16 || !hides(above, kind, t, tx, tz, x, z)) quad(m, 'up', x, y, z, h, col, SHADE.up, kind.shape === CLEAR ? null : upAO(x, y, z));
-        if (!hides(cell(t, tx, tz, x, y - 1, z), kind, t, tx, tz, x, z)) quad(m, 'down', x, y, z, h, col, SHADE.down);
-        for (const [side, dx, dz] of [['north', 0, -1], ['south', 0, 1], ['west', -1, 0], ['east', 1, 0]]) {
-          if (!hides(cell(t, tx, tz, x + dx, y, z + dz), kind, t, tx, tz, x + dx, z + dz)) quad(m, side, x, y, z, h, col, SHADE[side]);
+        if (kind.name === 'minecraft:water' && !(above > 0 && t.kinds[above - 1].name === kind.name)) h = 14;
+        if (h < 16 || !hides(above, kind, t, tx, tz, x, z)) {
+          quad(m, UP, x, y, z, h, kind, c, alpha, SHADE[UP], kind.shape === CLEAR ? null : upAO(x, y, z));
+        }
+        if (!hides(cell(t, tx, tz, x, y - 1, z), kind, t, tx, tz, x, z)) quad(m, DOWN, x, y, z, h, kind, c, alpha, SHADE[DOWN]);
+        for (const [side, dx, dz] of NEIGHBOURS) {
+          if (!hides(cell(t, tx, tz, x + dx, y, z + dz), kind, t, tx, tz, x + dx, z + dz)) {
+            quad(m, side, x, y, z, h, kind, c, alpha, SHADE[side]);
+          }
         }
       }
       // Below what was sent: fill the gap next to a lower neighbour with the bottom block, so nothing shows a hole.
       const bottom = t.cells[(t.lo[c] - t.yLo) * S * S + c];
       if (!bottom) continue;
       const bk = t.kinds[bottom - 1];
-      const col = { r: bk.r, g: bk.g, b: bk.b, a: 255 };
-      for (const [side, dx, dz] of [['north', 0, -1], ['south', 0, 1], ['west', -1, 0], ['east', 1, 0]]) {
+      if (bk.shape === CLEAR || bk.shape === PLANT) continue;
+      for (const [side, dx, dz] of NEIGHBOURS) {
         const nlo = columnLow(tx, tz, x + dx, z + dz);
         if (nlo === null || nlo === -Infinity) continue;
         for (let y = t.lo[c] - 1; y >= nlo; y--) {
-          if (!hides(cell(t, tx, tz, x + dx, y, z + dz), bk, t, tx, tz, x + dx, z + dz)) quad(solid, side, x, y, z, 16, col, SHADE[side] * 0.9);
+          if (!hides(cell(t, tx, tz, x + dx, y, z + dz), bk, t, tx, tz, x + dx, z + dz)) {
+            quad(solid, side, x, y, z, 16, bk, c, 255, SHADE[side] * 0.9);
+          }
         }
       }
     }
@@ -262,13 +325,18 @@ function build(tx, tz) {
   return { solid: solid.done(), clear: clear.done() };
 }
 
-function plant(m, x, y, z, col) {
-  const X = x * 16, Y = y * 16, Z = z * 16, H = Y + 13;
-  const r = Math.round(col.r * 0.9), g = Math.round(col.g * 0.9), b = Math.round(col.b * 0.9);
-  m.vertex(X + 2, Y, Z + 2, r, g, b, 255); m.vertex(X + 14, Y, Z + 14, r, g, b, 255);
-  m.vertex(X + 14, H, Z + 14, col.r, col.g, col.b, 255); m.vertex(X + 2, H, Z + 2, col.r, col.g, col.b, 255);
-  m.vertex(X + 14, Y, Z + 2, r, g, b, 255); m.vertex(X + 2, Y, Z + 14, r, g, b, 255);
-  m.vertex(X + 2, H, Z + 14, col.r, col.g, col.b, 255); m.vertex(X + 14, H, Z + 2, col.r, col.g, col.b, 255);
+// Grass, flowers and torches: two crossed pictures.
+function plant(m, x, y, z, kind, t, c) {
+  const slot = kind.tex ? kind.tex.f[NORTH] : -1;
+  const [r, g, b] = baseColour(kind, NORTH, t, c);
+  const X = x * 16, Y = y * 16, Z = z * 16, H = Y + (slot >= 0 ? 16 : 13);
+  const dark = 0.8;
+  const v = (px, py, pz, u, w, f) => {
+    const [a, bb] = uv(slot, u, w);
+    m.vertex(px, py, pz, a, bb, Math.round(r * f), Math.round(g * f), Math.round(b * f), 255);
+  };
+  v(X + 2, Y, Z + 2, 0, 16, dark); v(X + 14, Y, Z + 14, 16, 16, dark); v(X + 14, H, Z + 14, 16, 0, 1); v(X + 2, H, Z + 2, 0, 0, 1);
+  v(X + 14, Y, Z + 2, 0, 16, dark); v(X + 2, Y, Z + 14, 16, 16, dark); v(X + 2, H, Z + 14, 16, 0, 1); v(X + 14, H, Z + 2, 0, 0, 1);
 }
 
 function send(tx, tz) {

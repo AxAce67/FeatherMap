@@ -49,7 +49,7 @@ final class Tiles {
 
     Tiles(Plugin plugin, Path root, int threads, double msPerTick) {
         this.plugin = plugin;
-        this.root = root;
+        this.root = root.resolve("v" + TileBuilder.VERSION);
         this.budgetNanos = (long) (msPerTick * 1_000_000);
         AtomicInteger n = new AtomicInteger();
         this.workers = Executors.newFixedThreadPool(threads, r -> {
@@ -132,10 +132,10 @@ final class Tiles {
                 if (!world.isChunkGenerated(cx, cz)) continue;
                 any = true;
                 if (world.isChunkLoaded(cx, cz)) {
-                    snaps[slot] = world.getChunkAt(cx, cz).getChunkSnapshot(true, false, false);
+                    snaps[slot] = world.getChunkAt(cx, cz).getChunkSnapshot(true, true, false);
                 } else {
                     waits.add(world.getChunkAtAsync(cx, cz, false).thenAccept(c -> {
-                        if (c != null) queue(() -> snaps[slot] = c.getChunkSnapshot(true, false, false));
+                        if (c != null) queue(() -> snaps[slot] = c.getChunkSnapshot(true, true, false));
                     }));
                 }
             }
@@ -187,6 +187,12 @@ final class Tiles {
             public int top(int x, int z) {
                 ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
                 return s == null ? Integer.MIN_VALUE : s.getHighestBlockYAt(x & 15, z & 15);
+            }
+
+            @Override
+            public String biome(int x, int y, int z) {
+                ChunkSnapshot s = snaps[(x >> 4) | ((z >> 4) << 1)];
+                return s == null ? "minecraft:plains" : s.getBiome(x & 15, y, z & 15).getKey().toString();
             }
         };
     }

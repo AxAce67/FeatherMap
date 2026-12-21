@@ -5,6 +5,12 @@ web:
   bind: 0.0.0.0
   port: 8190
 
+textures:
+  # Real block textures. They belong to Mojang, so they are not shipped with this plugin: when true, the plugin
+  # downloads this server's Minecraft version once from Mojang (about 30 MB) and takes the block pictures from it.
+  # By setting this to true you agree to download Minecraft's files from Mojang. When false, the map uses plain colours.
+  accept-download: false
+
 # Threads that build tiles. 1 is enough for most servers.
 render-threads: 1
 

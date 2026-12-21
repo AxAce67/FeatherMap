@@ -23,7 +23,9 @@ public final class TileBuilder {
     public static final int SIZE = 32;
     /** Extra depth for columns on the tile's edge. */
     static final int EDGE_DEPTH = 6;
-    private static final byte[] MAGIC = {'S', 'K', 'A', '1'};
+    /** Bump when the format changes; old tiles on disk are then made again. */
+    public static final int VERSION = 2;
+    private static final byte[] MAGIC = {'S', 'K', 'A', '0' + VERSION};
 
     private final int minY;
 
@@ -97,6 +99,18 @@ public final class TileBuilder {
     /** The whole tile, packed and gzipped. */
     public byte[] build(int tileX, int tileZ, TileSource source) {
         List<List<Run>> columns = columns(source);
+        Map<String, Integer> biomeIndex = new HashMap<>();
+        List<String> biomes = new ArrayList<>();
+        int[] columnBiome = new int[SIZE * SIZE];
+        for (int i = 0; i < columns.size(); i++) {
+            List<Run> column = columns.get(i);
+            int y = column.isEmpty() ? minY : column.get(0).top();
+            String b = column.isEmpty() ? "minecraft:plains" : source.biome(i % SIZE, y, i / SIZE);
+            columnBiome[i] = biomeIndex.computeIfAbsent(b, k -> {
+                biomes.add(k);
+                return biomes.size() - 1;
+            });
+        }
         Map<Kind, Integer> index = new HashMap<>();
         List<Kind> palette = new ArrayList<>();
         for (List<Run> column : columns) {
@@ -122,7 +136,11 @@ public final class TileBuilder {
                 out.writeByte(k.shape());
                 out.writeByte(k.height());
             }
-            for (List<Run> column : columns) {
+            varint(out, biomes.size());
+            for (String b : biomes) out.writeUTF(b);
+            for (int i = 0; i < columns.size(); i++) {
+                List<Run> column = columns.get(i);
+                varint(out, columnBiome[i]);
                 varint(out, column.size());
                 for (Run r : column) {
                     varint(out, r.top() - minY);
