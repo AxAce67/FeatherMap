@@ -366,6 +366,7 @@ function frame(now) {
   gl.depthMask(false);
   gl.uniform1f(loc.uCut, 0.02);
   for (const t of ready.filter(t => t.clear).sort((a, b) => dist(b) - dist(a))) draw(t, t.clear);
+  drawAreas();
   gl.depthMask(true);
   gl.bindVertexArray(null);
   placeLabels();
@@ -422,6 +423,81 @@ async function pollChanges() {
   setTimeout(pollChanges, 5000);
 }
 
+// ---- areas: borders, regions, claims (from /api/markers) ----
+// Each area is a low see-through wall along its outline with a clear line on top and at the bottom, so it reads as an
+// outline from above and as a fence from the side.
+let areaProg = null, areaLoc = null, areaVao = null, areaBuf = null, areaCount = 0, areas = [];
+function setupAreas() {
+  const vs = `#version 300 es
+    in vec3 aPos; in vec4 aCol; uniform mat4 uVP; uniform vec3 uOff; out vec4 vCol;
+    void main() { gl_Position = uVP * vec4(aPos + uOff, 1.0); vCol = aCol; }`;
+  const fs = `#version 300 es
+    precision mediump float; in vec4 vCol; out vec4 o; void main() { o = vCol; }`;
+  const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+  areaProg = gl.createProgram();
+  gl.attachShader(areaProg, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(areaProg, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(areaProg);
+  areaLoc = { uVP: gl.getUniformLocation(areaProg, 'uVP'), uOff: gl.getUniformLocation(areaProg, 'uOff') };
+  areaVao = gl.createVertexArray();
+  areaBuf = gl.createBuffer();
+  gl.bindVertexArray(areaVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, areaBuf);
+  const aPos = gl.getAttribLocation(areaProg, 'aPos'), aCol = gl.getAttribLocation(areaProg, 'aCol');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 16, 0);
+  gl.enableVertexAttribArray(aCol);
+  gl.vertexAttribPointer(aCol, 4, gl.UNSIGNED_BYTE, true, 16, 12);
+  gl.bindVertexArray(null);
+}
+function setAreas(list) {
+  areas = list;
+  const quads = [];
+  for (const a of list) {
+    const r = (a.rgb >> 16) & 255, g = (a.rgb >> 8) & 255, b = a.rgb & 255;
+    const pts = a.points, line = Math.max(0.15, (a.y1 - a.y0) * 0.04);
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
+      quads.push([x0, z0, x1, z1, a.y0, a.y1, r, g, b, 45]);
+      quads.push([x0, z0, x1, z1, a.y1 - line, a.y1, r, g, b, 230]);
+      quads.push([x0, z0, x1, z1, a.y0, a.y0 + line, r, g, b, 160]);
+    }
+  }
+  const buf = new ArrayBuffer(quads.length * 6 * 16), f = new Float32Array(buf), u = new Uint8Array(buf);
+  let o = 0;
+  for (const [x0, z0, x1, z1, y0, y1, r, g, b, al] of quads) {
+    for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y0, z0], [x1, y1, z1], [x0, y1, z0]]) {
+      f[o / 4] = x; f[o / 4 + 1] = y; f[o / 4 + 2] = z;
+      u[o + 12] = r; u[o + 13] = g; u[o + 14] = b; u[o + 15] = al;
+      o += 16;
+    }
+  }
+  if (!areaProg) setupAreas();
+  gl.bindBuffer(gl.ARRAY_BUFFER, areaBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
+  areaCount = quads.length * 6;
+  redraw();
+}
+async function loadAreas() {
+  const w = world;
+  try {
+    const list = await (await fetch('api/markers/' + encodeURIComponent(w))).json();
+    if (w === world) setAreas(list);
+  } catch (e) { /* the server may be restarting */ }
+}
+function drawAreas() {
+  if (!areaCount) return;
+  gl.useProgram(areaProg);
+  gl.uniformMatrix4fv(areaLoc.uVP, false, vp);
+  gl.uniform3f(areaLoc.uOff, -cam.x, -cam.y, -cam.z);
+  gl.disable(gl.CULL_FACE); // both sides of the wall
+  gl.bindVertexArray(areaVao);
+  gl.drawArrays(gl.TRIANGLES, 0, areaCount);
+  gl.enable(gl.CULL_FACE);
+  gl.useProgram(prog);
+}
+setInterval(() => { if (world && !document.hidden) loadAreas(); }, 15000);
+
 // ---- players ----
 let players = [];
 const labels = new Map();
@@ -454,6 +530,35 @@ function placeLabels() {
     el.style.left = ((cx / cw) * 0.5 + 0.5) * canvas.clientWidth + 'px';
     el.style.top = (0.5 - (cy / cw) * 0.5) * canvas.clientHeight + 'px';
     seen.add(p.uuid);
+  }
+  // Names of regions and claims near the middle of the view, when close enough to read them.
+  if (vp && cam.dist < 300) {
+    const near = areas.filter(ar => ar.label)
+      .map(ar => {
+        let x = 0, z = 0;
+        for (const [px, pz] of ar.points) { x += px; z += pz; }
+        x /= ar.points.length; z /= ar.points.length;
+        return { ar, x, z, d: Math.hypot(x - cam.x, z - cam.z) };
+      })
+      .filter(o => o.d < cam.dist * 1.5).sort((p, q) => p.d - q.d).slice(0, 20);
+    for (const { ar, x: wx, z: wz } of near) {
+      const id = 'area:' + ar.kind + ':' + ar.label + ':' + wx + ':' + wz;
+      const x = wx - cam.x, y = ar.y1 + 0.5 - cam.y, z = wz - cam.z;
+      const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+      const cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+      const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      if (cw <= 0) continue;
+      let el = labels.get(id);
+      if (!el) {
+        el = document.createElement('div'); el.className = 'label area';
+        el.style.setProperty('--c', '#' + ar.rgb.toString(16).padStart(6, '0'));
+        el.textContent = ar.label;
+        $('labels').append(el); labels.set(id, el);
+      }
+      el.style.left = ((cx / cw) * 0.5 + 0.5) * canvas.clientWidth + 'px';
+      el.style.top = (0.5 - (cy / cw) * 0.5) * canvas.clientHeight + 'px';
+      seen.add(id);
+    }
   }
   for (const [id, el] of labels) if (!seen.has(id)) { el.remove(); labels.delete(id); }
 }
@@ -578,6 +683,8 @@ function openWorld(w, at) {
   inflight = 0;
   changesSince = 0;
   world = w.name;
+  setAreas([]);
+  loadAreas();
   worker.postMessage({ type: 'world', world });
   $('world').value = world;
   if (at) Object.assign(cam, at);

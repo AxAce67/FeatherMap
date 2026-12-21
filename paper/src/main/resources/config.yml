@@ -26,5 +26,12 @@ refresh-minutes: 360
 # up within a few minutes.
 premake: true
 
+# Areas drawn on the map. The plugins named here are read only when they are installed; none is needed.
+markers:
+  world-border: true
+  chunkyborder: true
+  worldguard: true       # regions
+  griefprevention: true  # claims
+
 # Show players on the map (spectators, invisible and vanished players are always hidden).
 show-players: true

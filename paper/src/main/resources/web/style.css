@@ -55,3 +55,5 @@ footer {
 [hidden] { display: none !important; }
 #nogl { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); padding: 24px; text-align: center; }
 .label:not(:has(.face)) { padding-left: 7px; }
+.label.area { background: #fff; color: var(--ink); border-left: 3px solid var(--c); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.label.area::after { display: none; }

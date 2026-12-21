@@ -33,11 +33,15 @@ public final class FeatherMapPlugin extends JavaPlugin {
         Bukkit.getScheduler().runTaskTimer(this, live::refresh, 20, 20);
         getServer().getPluginManager().registerEvents(new Changes(tiles), this);
         if (c.getBoolean("premake", true)) premaker = new Premaker(this, tiles);
+        Markers markers = new Markers(this, c.getBoolean("markers.world-border", true), c.getBoolean("markers.chunkyborder", true),
+                c.getBoolean("markers.worldguard", true), c.getBoolean("markers.griefprevention", true));
+        // After every plugin is enabled, then every 10 seconds.
+        Bukkit.getScheduler().runTaskTimer(this, markers::refresh, 1, 200);
 
         String bind = c.getString("web.bind", "0.0.0.0");
         int port = c.getInt("web.port", 8190);
         try {
-            web = new WebServer(bind, port, tiles, live, heads, assets, getLogger(), getDataFolder().toPath().resolve("web"));
+            web = new WebServer(bind, port, tiles, live, heads, markers, assets, getLogger(), getDataFolder().toPath().resolve("web"));
             getLogger().info("Map ready on port " + port);
         } catch (IOException e) {
             getLogger().log(Level.SEVERE, "Could not open the map on port " + port + "; change web.port in config.yml", e);
