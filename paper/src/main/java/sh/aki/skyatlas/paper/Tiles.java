@@ -407,6 +407,16 @@ final class Tiles {
             } catch (IOException e) {
                 plugin.getLogger().log(Level.FINE, "Could not remove old tiles", e);
             }
+            // Far views of an older version, inside the current tiles.
+            String current = ".far" + FarBuilder.VERSION;
+            if (Files.isDirectory(root)) try (var all = Files.walk(root)) {
+                for (Path f : all.toList()) {
+                    String n = f.getFileName().toString();
+                    if (n.matches(".*\\.far\\d+") && !n.endsWith(current)) Files.deleteIfExists(f);
+                }
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.FINE, "Could not remove old far views", e);
+            }
         }, "SkyAtlas-cleanup");
         t.setDaemon(true);
         t.start();

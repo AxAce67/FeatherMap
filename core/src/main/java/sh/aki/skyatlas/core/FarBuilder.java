@@ -22,7 +22,7 @@ public final class FarBuilder {
     /** Blocks per sample along x and z. */
     public static final int STEP = 2;
     public static final int SAMPLES = TileBuilder.SIZE / STEP;
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     /** Most leaf thickness sent; trees are rarely thicker, and the far view needs no more. */
     static final int MAX_CANOPY = 6;
     private static final byte[] MAGIC = {'S', 'K', 'F', '0' + VERSION};
@@ -52,7 +52,12 @@ public final class FarBuilder {
                     int surface = Integer.MIN_VALUE;
                     for (int y = source.top(x, z); y >= minY; y--) {
                         Kind k = source.kind(x, y, z);
-                        if (k == null || k.shape() == Kind.PLANT || k == Kind.HIDDEN) continue;
+                        if (k == null || k == Kind.HIDDEN) continue;
+                        if (k.shape() == Kind.PLANT) {
+                            // Kelp and seagrass stand in water, often up to the surface: the water starts here.
+                            if (k.wet() && surface == Integer.MIN_VALUE) surface = y;
+                            continue;
+                        }
                         if (k.shape() == Kind.LEAVES) {
                             if (y > canopyY) {
                                 int t = 1;

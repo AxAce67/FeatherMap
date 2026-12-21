@@ -33,6 +33,31 @@ class FarBuilderTest {
     }
 
     @Test
+    void kelpUpToTheSurfaceStillCountsAsWater() {
+        // Sand at 50, kelp 51..62 filling the water in every column, so no plain water block is seen.
+        Kind kelp = new Kind("minecraft:kelp_plant", "", 0x2e6b1f, Kind.PLANT, 16, false, true);
+        TileSource sea = new TileSource() {
+            @Override
+            public Kind kind(int x, int y, int z) {
+                return y > 50 && y <= 62 ? kelp : y <= 50 ? TileBuilderTest.STONE : null;
+            }
+
+            @Override
+            public int top(int x, int z) {
+                return 62;
+            }
+
+            @Override
+            public String biome(int x, int y, int z) {
+                return "minecraft:ocean";
+            }
+        };
+        var s = new FarBuilder(-64).samples(sea).get(0);
+        assertEquals(50, s.groundY());
+        assertEquals(62, s.water());
+    }
+
+    @Test
     void treesFloatAboveTheGroundAndSmallPlantsAreSkipped() {
         // Grass at 70 on stone; a tree in column (0,0): trunk 70..74, leaves 75..77.
         TileSource meadow = new TileSource() {
