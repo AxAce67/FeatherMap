@@ -9,7 +9,9 @@ const DIRS = [[0, 1, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0
 const NO_TEXTURE = 4095;
 const WATER = 'minecraft:water';
 const SOURCE = 16 * 8 / 9; // height of still water's surface, in sixteenths
-const WATER_ALPHA = 215; // how much water hides what is behind it (of 255)
+// How much water hides what is behind it (of 255), by how deep it is: shallow water shows the bottom, deep water
+// hardly at all, as in the game. Below 250, so the page uses this rather than the picture's own.
+const waterAlpha = depth => Math.min(245, 140 + depth * 12);
 
 let world = null;
 let atlas = null;   // { size, blocks: { name: { f: [6 slots], t: [6 tints] } } } or null: plain colours
@@ -167,7 +169,7 @@ function decodeFar(buf) {
     if (depth > 0) {
       // The same mix as the near view: the water picture at its see-through amount (215 of 255) over the bottom.
       f.water[i] = (gy + depth) * 16 + 14;
-      const w = farColour(waterBase, biome), t = WATER_ALPHA / 255;
+      const w = farColour(waterBase, biome), t = waterAlpha(depth) / 255;
       for (let j = 0; j < 3; j++) f.wCol[i * 3 + j] = Math.min(255, w[j] * t + g[j] * (1 - t));
       f.hi = Math.max(f.hi, gy + depth + 1);
     }
@@ -585,7 +587,11 @@ function waterCell(t, m, x, y, z, c) {
   const hc = full ? [16, 16, 16, 16]
     : [cornerHeight(t, x, y, z, -1, -1), cornerHeight(t, x, y, z, -1, 1), cornerHeight(t, x, y, z, 1, 1), cornerHeight(t, x, y, z, 1, -1)];
   const X = x * 16, Y = y * 16, Z = z * 16;
-  const put = (px, py, pz, u, v, f) => m.vertex(px, py, pz, slot, u, v, Math.round(r * f), Math.round(g * f), Math.round(b * f), WATER_ALPHA);
+  // Depth of the water here: this block and the water under it.
+  let depth = 1;
+  while (depth < 12 && wet(kindAt(t, x, y - depth, z))) depth++;
+  const alpha = waterAlpha(depth);
+  const put = (px, py, pz, u, v, f) => m.vertex(px, py, pz, slot, u, v, Math.round(r * f), Math.round(g * f), Math.round(b * f), alpha);
   if (!full && !(above !== null && above !== UNKNOWN && above.full)) {
     put(X, Y + hc[0], Z, 0, 0, 1); put(X, Y + hc[1], Z + 16, 0, 16, 1);
     put(X + 16, Y + hc[2], Z + 16, 16, 16, 1); put(X + 16, Y + hc[3], Z, 16, 0, 1);
