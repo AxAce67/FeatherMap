@@ -23,6 +23,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
+import sh.aki.skyatlas.core.FarBuilder;
 import sh.aki.skyatlas.core.Kind;
 import sh.aki.skyatlas.core.TileBuilder;
 import sh.aki.skyatlas.core.TileSource;
@@ -64,10 +65,18 @@ final class Tiles {
     private final long budgetNanos;
     private final long maxAgeMs;
     private final Set<String> stale = ConcurrentHashMap.newKeySet();
+    /** Far views whose blocks changed; kept apart because the full tile and its far view are made at different times. */
+    private final Set<String> staleFar = ConcurrentHashMap.newKeySet();
     private final Map<String, CompletableFuture<Stored>> making = new ConcurrentHashMap<>();
+    private final Map<String, CompletableFuture<Stored>> makingFar = new ConcurrentHashMap<>();
     /** Tile key -> when its blocks last changed, for pages that are open. */
     private final Map<String, Long> changes = new ConcurrentHashMap<>();
     private final Queue<Runnable> mainJobs = new ArrayDeque<>();
+    /** Far views, taking turns with full tiles: they are cheap and show the whole area quickly. */
+    private final Queue<Runnable> farJobs = new ArrayDeque<>();
+    /** Tiles none of whose chunks were generated, so the answer is quick; dropped when a chunk there is made. */
+    private boolean farTurn;
+    private final Set<String> nothing = ConcurrentHashMap.newKeySet();
     /** Recent chunk copies, main thread only. */
     private final LinkedHashMap<String, Copy> copies = new LinkedHashMap<>(64, 0.75f, true);
     private final AtomicInteger made = new AtomicInteger();
@@ -116,6 +125,8 @@ final class Tiles {
     private void mark(String world, int tx, int tz, long now) {
         String k = key(world, tx, tz);
         stale.add(k);
+        staleFar.add(k);
+        nothing.remove(k);
         changes.put(k, now);
     }
 
@@ -138,16 +149,20 @@ final class Tiles {
         String key = key(world.getName(), tx, tz);
         Path file = root.resolve(world.getName()).resolve(tx + "_" + tz + ".bin");
         if (!stale.contains(key) && fresh(file)) return CompletableFuture.completedFuture(stored(file));
+        if (nothing.contains(key)) return CompletableFuture.completedFuture(null);
         CompletableFuture<Stored> already = making.get(key);
         if (already != null) return already;
         if (making.size() >= MAX_MAKING) return CompletableFuture.failedFuture(new Busy());
         return making.computeIfAbsent(key, k -> {
             stale.remove(k);
-            CompletableFuture<Stored> f = copyChunks(world, tx, tz).thenApplyAsync(snaps -> {
+            CompletableFuture<Stored> f = copyChunks(world, tx, tz, true).thenApplyAsync(snaps -> {
                 if (snaps == null) return null;
                 long start = System.nanoTime();
                 Source source = new Source(snaps, world.getMinHeight(), world.getMaxHeight(), world.hasCeiling());
                 byte[] bytes = new TileBuilder(world.getMinHeight()).build(tx, tz, source);
+                // The far view comes almost free from the same copies.
+                staleFar.remove(k);
+                write(farFile(world, tx, tz), new FarBuilder(world.getMinHeight()).build(tx, tz, source));
                 packNanos.addAndGet(System.nanoTime() - start);
                 made.incrementAndGet();
                 if (world.hasSkyLight() && source.unlit()) {
@@ -159,6 +174,34 @@ final class Tiles {
             f.whenComplete((s, e) -> {
                 making.remove(k);
                 if (e != null) plugin.getLogger().log(Level.WARNING, "Could not make tile " + k, e);
+            });
+            return f;
+        });
+    }
+
+    private Path farFile(World world, int tx, int tz) {
+        return root.resolve(world.getName()).resolve(tx + "_" + tz + ".far");
+    }
+
+    /** The tile's far view, made first if needed; completes with {@code null} if none of its chunks were generated. */
+    CompletableFuture<Stored> getFar(World world, int tx, int tz) {
+        String key = key(world.getName(), tx, tz);
+        Path file = farFile(world, tx, tz);
+        if (!staleFar.contains(key) && fresh(file)) return CompletableFuture.completedFuture(stored(file));
+        if (nothing.contains(key)) return CompletableFuture.completedFuture(null);
+        CompletableFuture<Stored> already = makingFar.get(key);
+        if (already != null) return already;
+        if (makingFar.size() >= MAX_MAKING) return CompletableFuture.failedFuture(new Busy());
+        return makingFar.computeIfAbsent(key, k -> {
+            staleFar.remove(k);
+            CompletableFuture<Stored> f = copyChunks(world, tx, tz, false).thenApplyAsync(snaps -> {
+                if (snaps == null) return null;
+                Source source = new Source(snaps, world.getMinHeight(), world.getMaxHeight(), world.hasCeiling());
+                return write(file, new FarBuilder(world.getMinHeight()).build(tx, tz, source));
+            }, workers);
+            f.whenComplete((s, e) -> {
+                makingFar.remove(k);
+                if (e != null && !(e.getCause() instanceof Busy)) plugin.getLogger().log(Level.WARNING, "Could not make far view " + k, e);
             });
             return f;
         });
@@ -205,16 +248,18 @@ final class Tiles {
      * Copies the tile's 2×2 chunks and the 8 chunks beside them (for the one-block ring) on the main thread, loading
      * generated ones from disk without generating any. Slots: (cx + 1) + (cz + 1) * 4 for chunk offsets -1..2.
      */
-    private CompletableFuture<ChunkSnapshot[]> copyChunks(World world, int tx, int tz) {
+    private CompletableFuture<ChunkSnapshot[]> copyChunks(World world, int tx, int tz, boolean ring) {
         CompletableFuture<ChunkSnapshot[]> result = new CompletableFuture<>();
-        queue(() -> {
+        Queue<Runnable> jobs = ring ? mainJobs : farJobs;
+        String tileKey = key(world.getName(), tx, tz);
+        queue(jobs, () -> {
             ChunkSnapshot[] snaps = new ChunkSnapshot[16];
             List<CompletableFuture<?>> waits = new ArrayList<>(12);
             boolean any = false;
             for (int slot = 0; slot < 16; slot++) {
                 int ox = (slot & 3) - 1, oz = (slot >> 2) - 1;
                 boolean own = ox >= 0 && ox <= 1 && oz >= 0 && oz <= 1;
-                if (!own && (ox < 0 || ox > 1) && (oz < 0 || oz > 1)) continue; // corners are never needed
+                if (!own && (!ring || (ox < 0 || ox > 1) && (oz < 0 || oz > 1))) continue; // corners are never needed
                 int cx = tx * 2 + ox, cz = tz * 2 + oz, s = slot;
                 String ck = world.getName() + "/" + cx + "/" + cz;
                 Copy c = copies.get(ck);
@@ -229,16 +274,17 @@ final class Tiles {
                     snaps[s] = copy(ck, world.getChunkAt(cx, cz));
                 } else {
                     waits.add(world.getChunkAtAsync(cx, cz, false).thenAccept(chunk -> {
-                        if (chunk != null) queue(() -> snaps[s] = copy(ck, chunk));
+                        if (chunk != null) queue(jobs, () -> snaps[s] = copy(ck, chunk));
                     }));
                 }
             }
             if (!any) {
+                nothing.add(tileKey);
                 result.complete(null);
                 return;
             }
             CompletableFuture.allOf(waits.toArray(CompletableFuture[]::new))
-                    .whenComplete((v, e) -> queue(() -> {
+                    .whenComplete((v, e) -> queue(jobs, () -> {
                         if (e != null) result.completeExceptionally(e);
                         else result.complete(snaps);
                     }));
@@ -257,9 +303,9 @@ final class Tiles {
         return snap;
     }
 
-    private void queue(Runnable job) {
+    private void queue(Queue<Runnable> jobs, Runnable job) {
         synchronized (mainJobs) {
-            mainJobs.add(job);
+            jobs.add(job);
         }
     }
 
@@ -269,7 +315,10 @@ final class Tiles {
         do {
             Runnable job;
             synchronized (mainJobs) {
-                job = mainJobs.poll();
+                // Take turns, so the quick far view and the tiles nearby both keep coming.
+                farTurn = !farTurn;
+                job = farTurn ? farJobs.poll() : mainJobs.poll();
+                if (job == null) job = farTurn ? mainJobs.poll() : farJobs.poll();
             }
             if (job == null) return;
             try {
@@ -369,7 +418,11 @@ final class Tiles {
 
     private void loadStale() {
         try {
-            if (Files.isRegularFile(staleFile())) stale.addAll(Files.readAllLines(staleFile()));
+            if (Files.isRegularFile(staleFile())) {
+                List<String> keys = Files.readAllLines(staleFile());
+                stale.addAll(keys);
+                staleFar.addAll(keys);
+            }
         } catch (IOException e) {
             plugin.getLogger().log(Level.WARNING, "Could not read stale tiles; they may show old blocks", e);
         }
@@ -379,7 +432,9 @@ final class Tiles {
         workers.shutdownNow();
         try {
             Files.createDirectories(root);
-            Files.write(staleFile(), new ArrayList<>(stale));
+            Set<String> all = new java.util.HashSet<>(stale);
+            all.addAll(staleFar);
+            Files.write(staleFile(), all);
         } catch (IOException e) {
             plugin.getLogger().log(Level.WARNING, "Could not save stale tiles", e);
         }

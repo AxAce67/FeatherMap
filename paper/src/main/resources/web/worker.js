@@ -14,13 +14,21 @@ let world = null;
 let atlas = null;   // { size, blocks: { name: { f: [6 slots], t: [6 tints] } } } or null: plain colours
 let biomes = {};    // name -> [grass, foliage, water]
 let shapes = null;  // blocks.json: { states, models, tints } or null: boxes only
+let avg = null;     // average colour of each picture on the sheet, [r, g, b, r, g, b, ...], for the far view
 const tiles = new Map();
 const key = (tx, tz) => tx + ',' + tz;
 
 onmessage = e => {
   const m = e.data;
-  if (m.type === 'meta') { atlas = m.atlas; biomes = m.biomes || {}; shapes = m.shapes || null; water = null; dirt = null; }
-  else if (m.type === 'world') { world = m.world; tiles.clear(); pending.clear(); }
+  if (m.type === 'meta') { atlas = m.atlas; biomes = m.biomes || {}; shapes = m.shapes || null; avg = m.avg || null; water = null; dirt = null; }
+  else if (m.type === 'world') { world = m.world; tiles.clear(); pending.clear(); far.clear(); }
+  else if (m.type === 'far') {
+    const w = world;
+    loadFar(w, m.list).catch(err => {
+      postMessage({ type: 'fardone', world: w, list: m.list, error: String(err && err.stack || err) });
+    });
+  }
+  else if (m.type === 'fardrop') far.delete(key(m.tx, m.tz));
   else if (m.type === 'load') {
     const w = world;
     load(w, m.tx, m.tz).catch(err => {
@@ -74,6 +82,141 @@ function flush() {
       postMessage({ type: 'failed', world, tx: t.tx, tz: t.tz, error: String(err && err.stack || err) });
     }
   }
+}
+
+// ---- the far view: one height and block per 2×2 blocks, many tiles per request ----
+
+const FAR = 16, FSTEP = 2;
+const far = new Map(); // "tx,tz" -> { top: Int16Array, colour: Uint8Array (rgb per sample) }
+
+async function loadFar(w, list) {
+  let buf = null;
+  try {
+    const q = list.map(([x, z]) => x + ',' + z).join(';');
+    const res = await fetch(`api/far/${encodeURIComponent(w)}?t=${q}`, { signal: AbortSignal.timeout(40000) });
+    if (res.ok) buf = await res.arrayBuffer();
+  } catch (err) {
+    buf = null;
+  }
+  if (w !== world) return;
+  const done = [];
+  if (buf) {
+    const v = new DataView(buf);
+    let p = 0;
+    while (p < buf.byteLength) {
+      const tx = v.getInt32(p), tz = v.getInt32(p + 4), len = v.getInt32(p + 8);
+      p += 12;
+      if (len < 0) continue; // not ready: asked again later
+      done.push([tx, tz]);
+      if (len === 0) { postMessage({ type: 'farnone', world: w, tx, tz }); continue; }
+      const bytes = await new Response(new Blob([new Uint8Array(buf, p, len)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      p += len;
+      far.set(key(tx, tz), decodeFar(bytes));
+    }
+  }
+  // Build after the whole answer is in, so walls along shared edges see their neighbours.
+  for (const [tx, tz] of done) {
+    const f = far.get(key(tx, tz));
+    if (!f) continue;
+    const mesh = buildFar(tx, tz, f);
+    postMessage({ type: 'farmesh', world: w, tx, tz, solid: mesh, base: f.base, yLo: f.lo, yHi: f.hi }, [mesh]);
+  }
+  postMessage({ type: 'fardone', world: w, list, got: done });
+}
+
+function decodeFar(buf) {
+  const v = new DataView(buf);
+  let p = 8; // "SKF1", x, z (already known)
+  p += 4;
+  const minY = v.getInt16(p); p += 2;
+  const varint = () => {
+    let r = 0, s = 0, b;
+    do { b = v.getUint8(p++); r |= (b & 0x7f) << s; s += 7; } while (b & 0x80);
+    return r;
+  };
+  const text = new TextDecoder();
+  const utf = () => {
+    const len = v.getUint16(p); p += 2;
+    const s = text.decode(new Uint8Array(buf, p, len)); p += len;
+    return s;
+  };
+  const kinds = [];
+  for (let n = varint(); n > 0; n--) {
+    const name = utf();
+    const r = v.getUint8(p++), g = v.getUint8(p++), b = v.getUint8(p++);
+    p += 2; // shape, height
+    kinds.push({ name, r, g, b });
+  }
+  const biomeNames = [];
+  for (let n = varint(); n > 0; n--) biomeNames.push(utf());
+  const colours = biomeNames.map(b => biomes[b] || biomes['minecraft:plains'] || null);
+  const top = new Int16Array(FAR * FAR).fill(-32768), colour = new Uint8Array(FAR * FAR * 3);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < FAR * FAR; i++) {
+    const k = varint();
+    if (k === 0) continue;
+    const kind = kinds[k - 1];
+    const y = varint() + minY, bi = varint();
+    const isWater = kind.name === WATER;
+    // Heights in sixteenths: the block's top, or the water surface.
+    top[i] = y * 16 + (isWater ? 14 : 16);
+    lo = Math.min(lo, y); hi = Math.max(hi, y + 1);
+    let [r, g, b] = farColour(kind, colours[bi]);
+    // Near, water is see-through over a lighter bottom; far it is one colour, so lighten it to match.
+    if (isWater) { r = r * 0.6 + 45; g = g * 0.6 + 72; b = b * 0.6 + 98; }
+    colour[i * 3] = Math.min(255, r); colour[i * 3 + 1] = Math.min(255, g); colour[i * 3 + 2] = Math.min(255, b);
+  }
+  if (lo > hi) { lo = 0; hi = 0; }
+  return { top, colour, lo, hi, base: (lo - 8) * 16 };
+}
+
+// The block's top picture averaged to one colour, tinted like the near view; its map colour without pictures.
+function farColour(kind, biome) {
+  const tex = atlas && atlas.blocks[kind.name];
+  const slot = tex ? tex.f[UP] : -1;
+  const tint = tex ? tex.t[UP] : plainTint(kind.name);
+  let r = kind.r, g = kind.g, b = kind.b;
+  if (slot >= 0 && avg) { r = avg[slot * 3]; g = avg[slot * 3 + 1]; b = avg[slot * 3 + 2]; }
+  let rgb = null;
+  if (tint >= 16) rgb = tint & 0xffffff;
+  else if (tint >= 1 && tint <= 3 && biome) rgb = biome[tint - 1];
+  if (rgb !== null) {
+    const f = slot >= 0 && avg ? 1 / 255 : 0;
+    if (f) { r = r * ((rgb >> 16) & 255) * f; g = g * ((rgb >> 8) & 255) * f; b = b * (rgb & 255) * f; }
+    else { r = (rgb >> 16) & 255; g = (rgb >> 8) & 255; b = rgb & 255; }
+  }
+  return [r, g, b];
+}
+
+function farTop(tx, tz, sx, sz) {
+  let f = far.get(key(tx, tz));
+  if (sx < 0 || sx >= FAR || sz < 0 || sz >= FAR) {
+    f = far.get(key(tx + Math.floor(sx / FAR), tz + Math.floor(sz / FAR)));
+    sx = ((sx % FAR) + FAR) % FAR; sz = ((sz % FAR) + FAR) % FAR;
+  }
+  return f ? f.top[sz * FAR + sx] : null;
+}
+
+function buildFar(tx, tz, f) {
+  const m = new Mesh(f.base);
+  const sides = [[NORTH, 0, -1], [SOUTH, 0, 1], [WEST, -1, 0], [EAST, 1, 0]];
+  for (let sz = 0; sz < FAR; sz++) for (let sx = 0; sx < FAR; sx++) {
+    const i = sz * FAR + sx, H = f.top[i];
+    if (H === -32768) continue;
+    const r = f.colour[i * 3], g = f.colour[i * 3 + 1], b = f.colour[i * 3 + 2];
+    const X = sx * 32, Z = sz * 32;
+    const put = (x, y, z, k) => m.vertex(x, y, z, -1, 0, 0, Math.round(r * k), Math.round(g * k), Math.round(b * k), 255);
+    put(X, H, Z, 1); put(X, H, Z + 32, 1); put(X + 32, H, Z + 32, 1); put(X + 32, H, Z, 1);
+    for (const [side, dx, dz] of sides) {
+      let n = farTop(tx, tz, sx + dx, sz + dz);
+      if (n === null || n === -32768) n = H - 64; // unknown: a short wall, hidden by the neighbour once it loads
+      if (n >= H) continue;
+      const k = SHADE[side] * 0.85;
+      const p = faceCorners(side, [X, n, Z], [X + 32, H, Z + 32]);
+      for (const q of p) put(q[0], q[1], q[2], k);
+    }
+  }
+  return m.done();
 }
 
 // ---- reading a tile (format in docs/設計.md) ----
@@ -199,11 +342,11 @@ function waterKind() {
 }
 
 // Cell at tile-local x, z (may step one tile over): kind index + 1, 0 for air, UNKNOWN below what was sent.
-// A tile that is not loaded counts as air, so the edge of what is loaded shows a clean cut.
+// A tile that is not loaded counts as unknown: the far view stands there, and no wall shows along the edge.
 function cell(t, x, y, z) {
   if (x < 0 || x >= S || z < 0 || z >= S) {
     t = tiles.get(key(t.tx + Math.floor(x / S), t.tz + Math.floor(z / S)));
-    if (!t) return 0;
+    if (!t) return UNKNOWN;
     x = ((x % S) + S) % S;
     z = ((z % S) + S) % S;
   }

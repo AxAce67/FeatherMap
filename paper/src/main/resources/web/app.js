@@ -20,8 +20,15 @@ const FOV = 50 * Math.PI / 180;
 const MAX_DIST = touch ? 400 : 600;
 let worlds = [], world = null, savedPitch = 0.75;
 
+// Near: full blocks. Beyond, out to the view's edge: the light far view.
+// Full blocks are worth it only while a block is a few pixels or more on screen: the farther the camera, the smaller
+// this circle, and from high up everything is the far view.
+function nearRadius() {
+  const eye = touch ? 200 : 280;
+  return Math.min(touch ? 112 : 176, Math.sqrt(Math.max(0, eye * eye - cam.dist * cam.dist)));
+}
 function viewRadius() {
-  return Math.min(touch ? 320 : 480, 96 + cam.dist * 1.2);
+  return Math.min(touch ? 640 : 960, 192 + cam.dist * 2.5);
 }
 
 // ---- small matrix helpers (column-major) ----
@@ -158,6 +165,28 @@ worker.onmessage = e => {
   const m = e.data;
   if (m.error) console.error('SkyAtlas worker:', m.error);
   if (m.world !== world || m.type === 'error') return;
+  if (m.type === 'fardone') {
+    farInflight--;
+    const got = new Set((m.got || []).map(([x, z]) => key(x, z)));
+    for (const [x, z] of m.list) {
+      const f = farTiles.get(key(x, z));
+      if (f && !got.has(key(x, z)) && (f.state === 'loading' || f.state === 'stale')) {
+        f.state = f.solid ? 'stale' : 'failed'; f.retry = performance.now() + 2000;
+      }
+    }
+    schedule();
+    return;
+  }
+  if (m.type === 'farmesh' || m.type === 'farnone') {
+    const f = farTiles.get(key(m.tx, m.tz));
+    if (!f) return;
+    free(f.solid);
+    f.solid = m.type === 'farmesh' ? upload(m.solid) : null;
+    if (m.type === 'farmesh') quadIndices(m.solid.byteLength / 48);
+    f.state = 'ready'; f.base = m.base; f.yLo = m.yLo; f.yHi = m.yHi;
+    redraw();
+    return;
+  }
   const t = tiles.get(key(m.tx, m.tz));
   if (!t) return;
   if (t.state === 'loading') inflight--;
@@ -178,8 +207,47 @@ worker.onmessage = e => {
   redraw();
 };
 
-function schedule() {
+const farTiles = new Map(); // "tx,tz" -> { tx, tz, state, solid, base, yLo, yHi, retry }
+let farInflight = 0;
+const FAR_BATCH = 32, MAX_FAR_INFLIGHT = 2;
+
+function scheduleFar() {
   const r = viewRadius();
+  const ctx = Math.floor(cam.x / S), ctz = Math.floor(cam.z / S), n = Math.ceil(r / S);
+  const want = [];
+  const now = performance.now();
+  for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) {
+    const tx = ctx + dx, tz = ctz + dz;
+    const d = Math.hypot((tx + 0.5) * S - cam.x, (tz + 0.5) * S - cam.z);
+    if (d > r + S) continue;
+    const f = farTiles.get(key(tx, tz));
+    if (!f || ((f.state === 'failed' || f.state === 'stale') && now > f.retry)) want.push([d, tx, tz]);
+  }
+  want.sort((a, b) => a[0] - b[0]);
+  while (want.length && farInflight < MAX_FAR_INFLIGHT) {
+    const list = want.splice(0, FAR_BATCH).map(([, tx, tz]) => [tx, tz]);
+    for (const [tx, tz] of list) {
+      const f = farTiles.get(key(tx, tz));
+      if (f) f.state = f.solid ? 'stale' : 'loading', f.retry = Infinity;
+      else farTiles.set(key(tx, tz), { tx, tz, state: 'loading', solid: null, retry: Infinity });
+    }
+    worker.postMessage({ type: 'far', list });
+    farInflight++;
+  }
+  for (const [k, f] of farTiles) {
+    if (f.state === 'loading' || f.retry === Infinity) continue;
+    if (Math.hypot((f.tx + 0.5) * S - cam.x, (f.tz + 0.5) * S - cam.z) > r + 3 * S) {
+      free(f.solid);
+      farTiles.delete(k);
+      worker.postMessage({ type: 'fardrop', tx: f.tx, tz: f.tz });
+    }
+  }
+}
+
+function schedule() {
+  scheduleFar();
+  // From high up, no full tiles at all (r = -S keeps even the centre tile out).
+  const r = nearRadius() < 24 ? -S : nearRadius();
   const ctx = Math.floor(cam.x / S), ctz = Math.floor(cam.z / S), n = Math.ceil(r / S);
   const want = [];
   for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) {
@@ -267,6 +335,16 @@ function frame(now) {
   gl.disable(gl.BLEND);
   gl.depthMask(true);
   for (const t of ready) if (t.solid) draw(t, t.solid);
+  // The far view wherever the full tile is not ready (far away, or still loading).
+  let farDrawn = 0;
+  for (const f of farTiles.values()) {
+    if (!f.solid || f.base === undefined) continue;
+    const t = tiles.get(f.tx + ',' + f.tz);
+    if (t && t.state === 'ready') continue;
+    if (!onScreen(f)) continue;
+    draw(f, f.solid);
+    farDrawn++;
+  }
   // Water and glass last, far to near, so what is behind shows through.
   const ex = cam.x + eye[0], ez = cam.z + eye[2];
   const dist = t => Math.hypot((t.tx + 0.5) * S - ex, (t.tz + 0.5) * S - ez);
@@ -284,7 +362,8 @@ function frame(now) {
     for (const t of ready) tris += ((t.solid ? t.solid.count : 0) + (t.clear ? t.clear.count : 0)) / 3;
     let bytes = 0;
     for (const t of tiles.values()) bytes += (t.solid ? t.solid.bytes : 0) + (t.clear ? t.clear.bytes : 0);
-    $('debug').textContent = `${Math.round(1000 / avg)} fps · ${ready.length} tiles · ${(tris / 1e6).toFixed(2)}M tris · ${Math.round(bytes / 1e6)} MB`;
+    for (const f of farTiles.values()) bytes += f.solid ? f.solid.bytes : 0;
+    $('debug').textContent = `${Math.round(1000 / avg)} fps · ${ready.length} + ${farDrawn} far tiles · ${(tris / 1e6).toFixed(2)}M tris · ${Math.round(bytes / 1e6)} MB`;
   }
   $('pos').textContent = `${Math.floor(cam.x)}, ${Math.floor(cam.y)}, ${Math.floor(cam.z)}`;
 }
@@ -319,6 +398,8 @@ async function pollChanges() {
           for (const [tx, tz] of r.tiles) {
             const t = tiles.get(key(tx, tz));
             if (t && (t.state === 'ready' || t.state === 'empty')) worker.postMessage({ type: 'load', tx, tz });
+            const f = farTiles.get(key(tx, tz));
+            if (f && f.state === 'ready') { f.state = 'stale'; f.retry = 0; }
           }
         }
         changesSince = r.now;
@@ -467,6 +548,9 @@ $('world').onchange = () => {
 function openWorld(w, at) {
   for (const t of tiles.values()) { free(t.solid); free(t.clear); }
   tiles.clear();
+  for (const f of farTiles.values()) free(f.solid);
+  farTiles.clear();
+  farInflight = 0;
   inflight = 0;
   changesSince = 0;
   world = w.name;
@@ -479,7 +563,29 @@ function openWorld(w, at) {
 }
 
 // ---- block pictures ----
-let atlasTexture = null, atlasSize = [16, 16];
+let atlasTexture = null, atlasSize = [16, 16], avg = null;
+
+// One colour per picture (the average of its seen pixels), for the far view.
+function averages(img) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0);
+  const px = g.getImageData(0, 0, img.width, img.height).data;
+  const cols = img.width / 16, slots = cols * (img.height / 16);
+  const out = new Uint8Array(slots * 3);
+  for (let s = 0; s < slots; s++) {
+    const x0 = (s % cols) * 16, y0 = Math.floor(s / cols) * 16;
+    let r = 0, gg = 0, b = 0, n = 0;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const o = ((y0 + y) * img.width + x0 + x) * 4;
+      if (px[o + 3] < 128) continue;
+      r += px[o]; gg += px[o + 1]; b += px[o + 2]; n++;
+    }
+    if (n) { out[s * 3] = r / n; out[s * 3 + 1] = gg / n; out[s * 3 + 2] = b / n; }
+  }
+  return out;
+}
 
 // The block pictures and biome colours, if the server has them; without them the map uses plain colours.
 async function loadTextures() {
@@ -510,11 +616,12 @@ async function loadTextures() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
       atlasSize = atlas.size;
+      avg = averages(img);
     } catch (e) {
       atlas = null;
     }
   }
-  worker.postMessage({ type: 'meta', atlas, biomes, shapes: atlas ? shapes : null });
+  worker.postMessage({ type: 'meta', atlas, biomes, shapes: atlas ? shapes : null, avg });
 }
 
 // ---- start ----

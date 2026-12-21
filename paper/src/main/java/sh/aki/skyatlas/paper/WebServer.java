@@ -9,6 +9,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -64,6 +65,10 @@ final class WebServer {
 
     private void handle(HttpExchange ex) throws IOException {
         String path = ex.getRequestURI().getPath();
+        if (path.startsWith("/api/far/") && isGet(ex)) {
+            far(ex, path.substring(9));
+            return;
+        }
         if (path.startsWith("/api/tile/") && isGet(ex)) {
             // Answered when the tile is ready, without holding one of the few web threads while it is made.
             tile(ex, path.substring(10));
@@ -224,6 +229,65 @@ final class WebServer {
             }
         }, threads);
     }
+
+    /**
+     * /api/far/&lt;world&gt;?t=x,z;x,z;... (up to 64): many far views in one answer. For each, in the order asked:
+     * int x, int z, int length, then that many bytes (one gzip file). Length 0: never generated; -1: not ready, ask again.
+     */
+    private void far(HttpExchange ex, String rest) {
+        World world = Bukkit.getWorld(java.net.URLDecoder.decode(rest, StandardCharsets.UTF_8));
+        String q = ex.getRequestURI().getRawQuery();
+        java.util.List<int[]> list = new java.util.ArrayList<>();
+        try {
+            if (q != null && q.startsWith("t=")) {
+                for (String pair : q.substring(2).split(";")) {
+                    if (pair.isEmpty() || list.size() >= 64) continue;
+                    String[] xz = pair.split(",");
+                    int tx = Integer.parseInt(xz[0]), tz = Integer.parseInt(xz[1]);
+                    if (Math.abs(tx) <= MAX_TILE && Math.abs(tz) <= MAX_TILE) list.add(new int[] {tx, tz});
+                }
+            }
+        } catch (RuntimeException e) {
+            list.clear();
+        }
+        if (world == null || list.isEmpty()) {
+            finish(ex, 404, null, null);
+            return;
+        }
+        java.util.List<CompletableFuture<Tiles.Stored>> parts = new java.util.ArrayList<>();
+        for (int[] t : list) {
+            parts.add(tiles.getFar(world, t[0], t[1]).orTimeout(30, TimeUnit.SECONDS).exceptionally(e -> BUSY));
+        }
+        CompletableFuture.allOf(parts.toArray(CompletableFuture[]::new)).whenCompleteAsync((v, e) -> {
+            try (ex) {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                java.io.DataOutputStream out = new java.io.DataOutputStream(bytes);
+                for (int i = 0; i < list.size(); i++) {
+                    Tiles.Stored s = parts.get(i).join();
+                    out.writeInt(list.get(i)[0]);
+                    out.writeInt(list.get(i)[1]);
+                    if (s == BUSY) {
+                        out.writeInt(-1);
+                    } else if (s == null) {
+                        out.writeInt(0);
+                    } else {
+                        byte[] b = Files.readAllBytes(s.file());
+                        out.writeInt(b.length);
+                        out.write(b);
+                    }
+                }
+                ex.getResponseHeaders().set("Cache-Control", "no-store");
+                send(ex, 200, "application/octet-stream", bytes.toByteArray());
+            } catch (IOException err) {
+                // The viewer left.
+            } catch (RuntimeException err) {
+                log.log(Level.WARNING, "Web request failed: " + ex.getRequestURI(), err);
+            }
+        }, threads);
+    }
+
+    /** Stands for "not ready" in a far answer. */
+    private static final Tiles.Stored BUSY = new Tiles.Stored(null, "");
 
     /** Sends and closes, from any thread. */
     private void finish(HttpExchange ex, int status, String type, Tiles.Stored stored) {
