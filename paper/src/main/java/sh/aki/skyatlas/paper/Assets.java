@@ -50,7 +50,7 @@ final class Assets {
     private static final String[] SIDES = {"up", "down", "north", "south", "east", "west"};
     private static final int COLUMNS = 64;
     /** Bump when packing changes, so packed files from older plugin versions are made again. */
-    private static final int FORMAT = 4;
+    private static final int FORMAT = 5;
     /** Tint codes in atlas.json: 0 none, 1 grass, 2 leaves, 3 water; anything above is a fixed colour + FIXED. */
     private static final int GRASS = 1, FOLIAGE = 2, WATER = 3, FIXED = 0x1000000;
 
@@ -76,8 +76,8 @@ final class Assets {
         return ready;
     }
 
-    /** Makes the files on a background thread if needed. */
-    void start(boolean accepted) {
+    /** Makes the files on a background thread if needed; {@code onReady} runs on that thread once they are made. */
+    void start(boolean accepted, Runnable onReady) {
         String version = Bukkit.getMinecraftVersion();
         Path out = dir.resolve(version).resolve("v" + FORMAT);
         Files3 files = new Files3(out.resolve("atlas.png"), out.resolve("atlas.json"), out.resolve("biomes.json"),
@@ -99,6 +99,7 @@ final class Assets {
                 make(jar, files, biomes);
                 ready = files;
                 log.info("Block textures ready; reload the map page to see them.");
+                onReady.run();
             } catch (Exception e) {
                 log.log(Level.WARNING, "Could not prepare block textures; the map keeps plain colours", e);
             }
@@ -394,9 +395,9 @@ final class Assets {
                 if ((c >>> 24) < 128) continue;
                 r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; n++;
             }
-            // The average colour, slightly darker, like the leaves behind showing through the gaps.
+            // The average colour in shadow, like the leaves deeper in the tree showing through the gaps in the game.
             int fill = n == 0 ? 0xff000000
-                    : 0xff000000 | (int) (r / n * 9 / 10) << 16 | (int) (g / n * 9 / 10) << 8 | (int) (b / n * 9 / 10);
+                    : 0xff000000 | (int) (r / n * 11 / 20) << 16 | (int) (g / n * 11 / 20) << 8 | (int) (b / n * 11 / 20);
             for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
                 if ((img.getRGB(x, y) >>> 24) < 128) img.setRGB(x, y, fill);
             }

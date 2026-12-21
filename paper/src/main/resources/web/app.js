@@ -91,10 +91,17 @@ function setupGL() {
         vec2 uv = (cell + clamp(vUV, 0.02, 15.98)) / uAtlas;
         vec2 d = vUV / uAtlas;
         vec4 t = textureGrad(uTex, uv, dFdx(d), dFdy(d));
-        c = vec4(t.rgb * vCol.rgb, vCol.a < 0.98 ? vCol.a : t.a);
+        float a = t.a;
+        if (uCut >= 0.5 && vCol.a >= 0.98) {
+          // Cut-out pictures (flowers, grass): give the edge a soft step one pixel wide; the screen's edge smoothing
+          // then draws it without flicker.
+          a = clamp((a - 0.5) / max(fwidth(a), 0.0001) + 0.5, 0.0, 1.0);
+        }
+        c = vec4(t.rgb * vCol.rgb, vCol.a < 0.98 ? vCol.a : a);
       }
-      if (c.a < uCut) discard;
-      o = vec4(mix(c.rgb, uSky, vFog), c.a);
+      if (c.a < (uCut >= 0.5 ? 0.004 : uCut)) discard;
+      // The solid pass draws whole: its alpha only says how much of the pixel's edge the shape covers.
+      o = vec4(mix(c.rgb, uSky, vFog), uCut >= 0.5 && vCol.a < 0.98 ? 1.0 : c.a);
     }`;
   const sh = (type, src) => {
     const s = gl.createShader(type);
@@ -334,6 +341,7 @@ function frame(now) {
   };
   gl.disable(gl.BLEND);
   gl.depthMask(true);
+  gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); // soft cut-out edges, see the picture shader
   for (const t of ready) if (t.solid) draw(t, t.solid);
   // The far view wherever the full tile is not ready (far away, or still loading).
   let farDrawn = 0;
@@ -348,6 +356,7 @@ function frame(now) {
   // Water and glass last, far to near, so what is behind shows through.
   const ex = cam.x + eye[0], ez = cam.z + eye[2];
   const dist = t => Math.hypot((t.tx + 0.5) * S - ex, (t.tz + 0.5) * S - ez);
+  gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
   gl.enable(gl.BLEND);
   // Keep the picture itself opaque, so the page behind never shows through water.
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -588,6 +597,32 @@ function averages(img) {
   return out;
 }
 
+// The smaller copies of the pictures used further away. Made here rather than by the browser: colours only from the
+// filled pixels (no dark rims), and gaps that do not grow, so sparse pictures like flower petals stay as thick
+// as up close instead of fading out and blinking as the view moves.
+function uploadSmaller(img) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0);
+  let w = img.width, h = img.height, px = x.getImageData(0, 0, w, h).data;
+  for (let level = 1; level <= 4; level++) {
+    const nw = w >> 1, nh = h >> 1, out = new Uint8Array(nw * nh * 4);
+    for (let y = 0; y < nh; y++) for (let xx = 0; xx < nw; xx++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const o = ((y * 2 + dy) * w + xx * 2 + dx) * 4, al = px[o + 3];
+        r += px[o] * al; g += px[o + 1] * al; b += px[o + 2] * al; a += al;
+      }
+      const o = (y * nw + xx) * 4;
+      if (a > 0) { out[o] = r / a; out[o + 1] = g / a; out[o + 2] = b / a; }
+      out[o + 3] = Math.min(255, a / 4 * 2); // twice the average: a half-filled square counts as filled
+    }
+    gl.texImage2D(gl.TEXTURE_2D, level, gl.RGBA, nw, nh, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    w = nw; h = nh; px = out;
+  }
+}
+
 // The block pictures and biome colours, if the server has them; without them the map uses plain colours.
 async function loadTextures() {
   const get = async url => {
@@ -611,7 +646,7 @@ async function loadTextures() {
       await img.decode();
       gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.generateMipmap(gl.TEXTURE_2D);
+      uploadSmaller(img);
       // Sharp pixels up close; smaller copies far away so the ground does not shimmer.
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);

@@ -59,8 +59,10 @@ final class Tiles {
     private record Copy(ChunkSnapshot snapshot, long time) {}
 
     private final Plugin plugin;
-    private final Path root;
-    private final Kinds kinds;
+    private final Path parent;
+    /** Where this kind of tile is kept; changes once when block shapes become known (see {@link #useKinds}). */
+    private volatile Path root;
+    private volatile Kinds kinds;
     private final ExecutorService workers;
     private final long budgetNanos;
     private final long maxAgeMs;
@@ -89,6 +91,7 @@ final class Tiles {
     Tiles(Plugin plugin, Path root, Kinds kinds, int threads, double msPerTick, int maxAgeMin) {
         this.plugin = plugin;
         this.kinds = kinds;
+        this.parent = root;
         this.root = root.resolve("v" + TileBuilder.VERSION + kinds.tag());
         this.budgetNanos = (long) (msPerTick * 1_000_000);
         this.maxAgeMs = maxAgeMin * 60_000L;
@@ -102,6 +105,22 @@ final class Tiles {
         loadStale();
         removeOldTiles(root);
         Bukkit.getScheduler().runTaskTimer(plugin, this::runMainJobs, 1, 1);
+    }
+
+    /**
+     * Switches to blocks with their shapes, once the block pictures are made (on the first start, or after a plugin
+     * update): tiles made until then are plain and kept apart, and are removed. Main thread.
+     */
+    void useKinds(Kinds next) {
+        if (next.tag().equals(kinds.tag())) return;
+        kinds = next;
+        root = parent.resolve("v" + TileBuilder.VERSION + next.tag());
+        stale.clear();
+        staleFar.clear();
+        nothing.clear();
+        copies.clear();
+        loadStale();
+        removeOldTiles(parent);
     }
 
     static String key(String world, int tx, int tz) {
@@ -400,6 +419,8 @@ final class Tiles {
                 for (Path dir : dirs.toList()) {
                     String n = dir.getFileName().toString();
                     if (!Files.isDirectory(dir) || dir.equals(root) || !n.matches("v\\d+s?")) continue;
+                    // Plain tiles while the block pictures are being made: keep the ones with shapes for later.
+                    if (kinds.tag().isEmpty() && n.equals("v" + TileBuilder.VERSION + "s")) continue;
                     try (var all = Files.walk(dir)) {
                         for (Path f : all.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(f);
                     }

@@ -19,7 +19,8 @@ public final class SkyAtlasPlugin extends JavaPlugin {
         saveDefaultConfig();
         FileConfiguration c = getConfig();
         Assets assets = new Assets(getDataFolder().toPath().resolve("textures"), getLogger());
-        assets.start(c.getBoolean("textures.accept-download", false));
+        assets.start(c.getBoolean("textures.accept-download", false),
+                () -> Bukkit.getScheduler().runTask(this, () -> tiles.useKinds(new Kinds(assets.properties()))));
         tiles = new Tiles(this, getDataFolder().toPath().resolve("tiles"), new Kinds(assets.properties()),
                 Math.max(1, c.getInt("render-threads", 1)),
                 Math.max(0.2, c.getDouble("main-thread-ms-per-tick", 2.0)),
