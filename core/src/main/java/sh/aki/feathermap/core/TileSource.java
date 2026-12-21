@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.core;
+package sh.aki.feathermap.core;
 
 /**
  * The blocks of one tile, read from chunk copies. Coordinates are inside the tile, x and z from 0 to 31, and also the

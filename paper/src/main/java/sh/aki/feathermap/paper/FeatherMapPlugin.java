@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import java.io.IOException;
 import java.util.logging.Level;
@@ -9,7 +9,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** A 3D web map: tiles of the blocks you can see, made when first looked at, drawn in the browser. */
-public final class SkyAtlasPlugin extends JavaPlugin {
+public final class FeatherMapPlugin extends JavaPlugin {
 
     private Tiles tiles;
     private WebServer web;
@@ -49,7 +49,7 @@ public final class SkyAtlasPlugin extends JavaPlugin {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         boolean ja = sender instanceof org.bukkit.entity.Player p && p.locale().getLanguage().equals("ja");
-        sender.sendMessage("SkyAtlas: " + tiles.stats(ja));
+        sender.sendMessage("FeatherMap: " + tiles.stats(ja));
         return true;
     }
 }

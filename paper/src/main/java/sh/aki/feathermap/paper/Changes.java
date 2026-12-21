@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import java.util.List;
 import org.bukkit.block.Block;

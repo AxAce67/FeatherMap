@@ -1,13 +1,13 @@
-name: SkyAtlas
+name: FeatherMap
 version: '${version}'
-main: sh.aki.skyatlas.paper.SkyAtlasPlugin
+main: sh.aki.feathermap.paper.FeatherMapPlugin
 api-version: '1.21.8'
 author: AxAce67
 description: A light 3D web map.
 commands:
-  skyatlas:
+  feathermap:
     description: Shows map statistics.
-    permission: skyatlas.admin
+    permission: feathermap.admin
 permissions:
-  skyatlas.admin:
+  feathermap.admin:
     default: op

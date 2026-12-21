@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import java.util.Map;
 import java.util.Set;
@@ -10,7 +10,7 @@ import org.bukkit.block.data.Levelled;
 import org.bukkit.block.data.Waterlogged;
 import org.bukkit.block.data.type.Slab;
 import org.bukkit.block.data.type.Snow;
-import sh.aki.skyatlas.core.Kind;
+import sh.aki.feathermap.core.Kind;
 
 /**
  * Turns a block state into what the map draws: its colour from the game's own map colours, a rough shape, and the

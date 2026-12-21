@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.core;
+package sh.aki.feathermap.core;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;

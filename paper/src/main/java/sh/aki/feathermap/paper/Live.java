@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;

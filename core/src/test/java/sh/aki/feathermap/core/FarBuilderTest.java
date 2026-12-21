@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.core;
+package sh.aki.feathermap.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;

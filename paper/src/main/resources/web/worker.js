@@ -372,7 +372,7 @@ function decode(buf) {
 
 function kindOf(name, state, r, g, b, shape, height, full, wet) {
   const tex = atlas && atlas.blocks[name];
-  const k = { name, state, r, g, b, shape, height, full, wet, tex, hidden: name === 'skyatlas:hidden',
+  const k = { name, state, r, g, b, shape, height, full, wet, tex, hidden: name === 'feathermap:hidden',
     water: name === WATER, tint: shapes && shapes.tints[name] !== undefined ? shapes.tints[name] : plainTint(name),
     parts: null, top: false };
   const props = {};

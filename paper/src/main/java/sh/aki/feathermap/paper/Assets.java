@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -35,7 +35,7 @@ import java.util.zip.ZipFile;
 import javax.imageio.ImageIO;
 import org.bukkit.Bukkit;
 import org.bukkit.block.Biome;
-import sh.aki.skyatlas.core.BiomeColours;
+import sh.aki.feathermap.core.BiomeColours;
 
 /**
  * The game's own block pictures, for the map's real textures. They are not shipped with the plugin: when the server
@@ -103,7 +103,7 @@ final class Assets {
             } catch (Exception e) {
                 log.log(Level.WARNING, "Could not prepare block textures; the map keeps plain colours", e);
             }
-        }, "SkyAtlas-textures");
+        }, "FeatherMap-textures");
         t.setDaemon(true);
         t.start();
     }

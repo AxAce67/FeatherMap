@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;

@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.core;
+package sh.aki.feathermap.core;
 
 /**
  * One kind of block as the map draws it: a name, its state, a colour and a rough shape.
@@ -24,7 +24,7 @@ public record Kind(String name, String state, int rgb, int shape, int height, bo
     public static final int PLANT = 3;
 
     /** Solid ground that cannot be seen from outside: sent so the browser knows it is there, never drawn. */
-    public static final Kind HIDDEN = new Kind("skyatlas:hidden", 0, BOX, 16);
+    public static final Kind HIDDEN = new Kind("feathermap:hidden", 0, BOX, 16);
 
     public Kind {
         if (shape < BOX || shape > PLANT) throw new IllegalArgumentException("shape " + shape);

@@ -10,7 +10,7 @@ dependencies {
 
 tasks {
     jar {
-        archiveFileName = "SkyAtlas-${project.version}.jar"
+        archiveFileName = "FeatherMap-${project.version}.jar"
         dependsOn(":core:classes")
         from(project(":core").the<SourceSetContainer>()["main"].output)
     }

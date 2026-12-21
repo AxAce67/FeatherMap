@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -48,7 +48,7 @@ final class WebServer {
         this.log = log;
         AtomicInteger n = new AtomicInteger();
         threads = Executors.newFixedThreadPool(8, r -> {
-            Thread t = new Thread(r, "SkyAtlas-web-" + n.incrementAndGet());
+            Thread t = new Thread(r, "FeatherMap-web-" + n.incrementAndGet());
             t.setDaemon(true);
             return t;
         });

@@ -1,4 +1,4 @@
-# SkyAtlas settings.
+# FeatherMap settings.
 
 web:
   # Address and port of the map page. Open http://<server>:<port>/ in a browser.

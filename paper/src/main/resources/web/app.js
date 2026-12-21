@@ -173,7 +173,7 @@ const key = (tx, tz) => tx + ',' + tz;
 
 worker.onmessage = e => {
   const m = e.data;
-  if (m.error) console.error('SkyAtlas worker:', m.error);
+  if (m.error) console.error('FeatherMap worker:', m.error);
   if (m.world !== world || m.type === 'error') return;
   if (m.type === 'fardone') {
     farInflight--;

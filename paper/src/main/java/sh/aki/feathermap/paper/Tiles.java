@@ -1,4 +1,4 @@
-package sh.aki.skyatlas.paper;
+package sh.aki.feathermap.paper;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -23,10 +23,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
-import sh.aki.skyatlas.core.FarBuilder;
-import sh.aki.skyatlas.core.Kind;
-import sh.aki.skyatlas.core.TileBuilder;
-import sh.aki.skyatlas.core.TileSource;
+import sh.aki.feathermap.core.FarBuilder;
+import sh.aki.feathermap.core.Kind;
+import sh.aki.feathermap.core.TileBuilder;
+import sh.aki.feathermap.core.TileSource;
 
 /**
  * Makes tiles when they are first looked at and keeps them on disk. A tile whose blocks changed is marked stale and
@@ -97,7 +97,7 @@ final class Tiles {
         this.maxAgeMs = maxAgeMin * 60_000L;
         AtomicInteger n = new AtomicInteger();
         this.workers = Executors.newFixedThreadPool(threads, r -> {
-            Thread t = new Thread(r, "SkyAtlas-tiles-" + n.incrementAndGet());
+            Thread t = new Thread(r, "FeatherMap-tiles-" + n.incrementAndGet());
             t.setDaemon(true);
             t.setPriority(Thread.MIN_PRIORITY);
             return t;
@@ -438,7 +438,7 @@ final class Tiles {
             } catch (IOException e) {
                 plugin.getLogger().log(Level.FINE, "Could not remove old far views", e);
             }
-        }, "SkyAtlas-cleanup");
+        }, "FeatherMap-cleanup");
         t.setDaemon(true);
         t.start();
     }
