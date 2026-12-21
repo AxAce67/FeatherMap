@@ -79,7 +79,7 @@ function setupGL() {
       vFog = clamp((length(p.xz - uEye.xz) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     }`;
   const fs = `#version 300 es
-    precision mediump float;
+    precision highp float; // phones get the picture positions wrong with less (stripes, holes)
     in vec4 vCol; in float vFog; in vec2 vUV; flat in float vSlot;
     uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; uniform vec2 uAtlas; out vec4 o;
     void main() {
