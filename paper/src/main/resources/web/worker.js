@@ -70,7 +70,7 @@ async function load(w, tx, tz) {
 
 function decode(buf) {
   const v = new DataView(buf);
-  let p = 4; // "SKA2"
+  let p = 4; // "SKA3"
   const tx = v.getInt32(p); p += 4;
   const tz = v.getInt32(p); p += 4;
   const minY = v.getInt16(p); p += 2;
@@ -98,28 +98,31 @@ function decode(buf) {
   const colours = biomeNames.map(b => biomes[b] || biomes['minecraft:plains'] || null);
   const biome = new Uint16Array(S * S);
   const runs = [];
+  const lo = new Float64Array(S * S); // lowest y read per column; -Infinity: nothing there at all
   let yLo = Infinity, yHi = -Infinity;
   for (let c = 0; c < S * S; c++) {
     biome[c] = varint();
     const col = [];
-    for (let n = varint(); n > 0; n--) {
+    const count = varint();
+    const depth = count > 0 ? varint() : 0;
+    for (let n = count; n > 0; n--) {
       const top = varint() + minY, len = varint(), k = varint();
       col.push(top, len, k);
       yHi = Math.max(yHi, top);
       yLo = Math.min(yLo, top - len + 1);
     }
     runs.push(col);
+    lo[c] = count > 0 ? col[0] - depth : -Infinity;
+    if (count > 0) yLo = Math.min(yLo, lo[c]);
   }
   if (yLo > yHi) { yLo = 0; yHi = -1; }
   const h = yHi - yLo + 1;
   const cells = new Uint16Array(S * S * Math.max(h, 0));
-  const lo = new Float64Array(S * S); // lowest y sent per column; -Infinity: nothing there at all
   const top = new Int16Array(S * S);
   for (let c = 0; c < S * S; c++) {
     const col = runs[c];
-    if (col.length === 0) { lo[c] = -Infinity; top[c] = -32768; continue; }
+    if (col.length === 0) { top[c] = -32768; continue; }
     top[c] = col[0];
-    lo[c] = col[col.length - 3] - col[col.length - 2] + 1;
     for (let i = 0; i < col.length; i += 3) {
       for (let y = col[i]; y > col[i] - col[i + 1]; y--) cells[((y - yLo) * S * S) + c] = col[i + 2] + 1;
     }
@@ -165,7 +168,8 @@ function columnLow(tx, tz, x, z) {
 
 // ---- building the shapes ----
 
-// Vertex: x, y, z (int16, sixteenths of a block), u, v (uint16, eighths of an atlas pixel), 2 spare bytes, r, g, b, a.
+// Vertex: x, y, z (int16, sixteenths of a block), picture number (uint16), u, v on the picture (uint8, 0..16),
+// 2 spare bytes, r, g, b, a.
 const STRIDE = 16;
 class Mesh {
   constructor() { this.grow(1 << 16); this.n = 0; }
@@ -175,11 +179,12 @@ class Mesh {
     this.i16 = new Int16Array(this.v); this.u16 = new Uint16Array(this.v); this.u8 = new Uint8Array(this.v);
     if (old) this.u8.set(old);
   }
-  vertex(x, y, z, u, v, r, g, b, a) {
+  vertex(x, y, z, slot, u, v, r, g, b, a) {
     if ((this.n + 1) * STRIDE > this.v.byteLength) this.grow(this.v.byteLength * 2);
     const o = this.n * 8;
     this.i16[o] = x; this.i16[o + 1] = y; this.i16[o + 2] = z;
-    this.u16[o + 3] = u; this.u16[o + 4] = v;
+    this.u16[o + 3] = slot < 0 ? NO_TEXTURE : slot;
+    this.u8[this.n * STRIDE + 8] = u; this.u8[this.n * STRIDE + 9] = v;
     const c = this.n * STRIDE + 12;
     this.u8[c] = r; this.u8[c + 1] = g; this.u8[c + 2] = b; this.u8[c + 3] = a;
     this.n++;
@@ -211,14 +216,6 @@ function corners(side, X, Y, Z, H, h) {
     case 4: return [[X1, Y, Z, 16, 16], [X1, Y, Z1, 0, 16], [X1, H, Z1, 0, t], [X1, H, Z, 16, t]];
     case 5: return [[X, Y, Z, 0, 16], [X, H, Z, 0, t], [X, H, Z1, 16, t], [X, Y, Z1, 16, 16]];
   }
-}
-
-// Atlas position of a picture corner, kept an eighth of a pixel inside so the neighbouring picture never bleeds in.
-function uv(slot, u, v) {
-  if (slot < 0) return [NO_TEXTURE, NO_TEXTURE];
-  const cols = atlas.size[0] / 16;
-  const inset = q => q === 0 ? 1 : q === 16 ? 127 : q * 8;
-  return [(slot % cols) * 128 + inset(u), Math.floor(slot / cols) * 128 + inset(v)];
 }
 
 // The colour a side is multiplied by: the biome colour for tinted sides, white for plain textures,
@@ -265,8 +262,7 @@ function build(tx, tz) {
     const order = ao && ao[0] + ao[2] < ao[1] + ao[3] ? [1, 2, 3, 0] : [0, 1, 2, 3];
     for (const i of order) {
       const f = shade * (ao ? ao[i] : 1);
-      const [u, v] = uv(slot, p[i][3], p[i][4]);
-      m.vertex(p[i][0], p[i][1], p[i][2], u, v, Math.round(r * f), Math.round(g * f), Math.round(b * f), alpha);
+      m.vertex(p[i][0], p[i][1], p[i][2], slot, p[i][3], p[i][4], Math.round(r * f), Math.round(g * f), Math.round(b * f), alpha);
     }
   };
 
@@ -332,8 +328,7 @@ function plant(m, x, y, z, kind, t, c) {
   const X = x * 16, Y = y * 16, Z = z * 16, H = Y + (slot >= 0 ? 16 : 13);
   const dark = 0.8;
   const v = (px, py, pz, u, w, f) => {
-    const [a, bb] = uv(slot, u, w);
-    m.vertex(px, py, pz, a, bb, Math.round(r * f), Math.round(g * f), Math.round(b * f), 255);
+    m.vertex(px, py, pz, slot, u, w, Math.round(r * f), Math.round(g * f), Math.round(b * f), 255);
   };
   v(X + 2, Y, Z + 2, 0, 16, dark); v(X + 14, Y, Z + 14, 16, 16, dark); v(X + 14, H, Z + 14, 16, 0, 1); v(X + 2, H, Z + 2, 0, 0, 1);
   v(X + 14, Y, Z + 2, 0, 16, dark); v(X + 2, Y, Z + 14, 16, 16, dark); v(X + 2, H, Z + 14, 16, 0, 1); v(X + 14, H, Z + 2, 0, 0, 1);

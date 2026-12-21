@@ -56,24 +56,32 @@ function eyeOffset() {
 let prog, loc;
 function setupGL() {
   const vs = `#version 300 es
-    in vec3 aPos; in vec2 aUV; in vec4 aCol;
-    uniform mat4 uVP; uniform vec3 uOrigin; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uAtlas;
-    out vec4 vCol; out float vFog; out vec2 vUV; out float vTex;
+    in vec3 aPos; in float aSlot; in vec2 aUV; in vec4 aCol;
+    uniform mat4 uVP; uniform vec3 uOrigin; uniform vec3 uEye; uniform vec2 uFog;
+    out vec4 vCol; out float vFog; out vec2 vUV; flat out float vSlot;
     void main() {
       vec3 p = aPos / 16.0 + uOrigin;
       gl_Position = uVP * vec4(p, 1.0);
       vCol = aCol;
-      vTex = aUV.x < 65000.0 ? 1.0 : 0.0;
-      vUV = aUV / uAtlas;
+      vSlot = aSlot;
+      vUV = aUV;
       vFog = clamp((length(p.xz - uEye.xz) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     }`;
   const fs = `#version 300 es
     precision mediump float;
-    in vec4 vCol; in float vFog; in vec2 vUV; in float vTex;
-    uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; out vec4 o;
+    in vec4 vCol; in float vFog; in vec2 vUV; flat in float vSlot;
+    uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; uniform vec2 uAtlas; out vec4 o;
     void main() {
       vec4 c = vCol;
-      if (vTex > 0.5) { vec4 t = texture(uTex, vUV); c = vec4(t.rgb * vCol.rgb, vCol.a < 0.98 ? vCol.a : t.a); }
+      if (vSlot < 65000.0) {
+        // Stay inside this block's own picture, so the one next to it on the sheet never shows as a line.
+        float cols = uAtlas.x / 16.0;
+        vec2 cell = vec2(mod(vSlot, cols), floor(vSlot / cols)) * 16.0;
+        vec2 uv = (cell + clamp(vUV, 0.02, 15.98)) / uAtlas;
+        vec2 d = vUV / uAtlas;
+        vec4 t = textureGrad(uTex, uv, dFdx(d), dFdy(d));
+        c = vec4(t.rgb * vCol.rgb, vCol.a < 0.98 ? vCol.a : t.a);
+      }
       if (c.a < uCut) discard;
       o = vec4(mix(c.rgb, uSky, vFog), c.a);
     }`;
@@ -92,6 +100,7 @@ function setupGL() {
   for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky', 'uAtlas', 'uTex', 'uCut']) loc[n] = gl.getUniformLocation(prog, n);
   loc.aPos = gl.getAttribLocation(prog, 'aPos');
   loc.aUV = gl.getAttribLocation(prog, 'aUV');
+  loc.aSlot = gl.getAttribLocation(prog, 'aSlot');
   loc.aCol = gl.getAttribLocation(prog, 'aCol');
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
@@ -107,8 +116,10 @@ function upload(part) {
   gl.bufferData(gl.ARRAY_BUFFER, part.v, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(loc.aPos);
   gl.vertexAttribPointer(loc.aPos, 3, gl.SHORT, false, 16, 0);
+  gl.enableVertexAttribArray(loc.aSlot);
+  gl.vertexAttribPointer(loc.aSlot, 1, gl.UNSIGNED_SHORT, false, 16, 6);
   gl.enableVertexAttribArray(loc.aUV);
-  gl.vertexAttribPointer(loc.aUV, 2, gl.UNSIGNED_SHORT, false, 16, 6);
+  gl.vertexAttribPointer(loc.aUV, 2, gl.UNSIGNED_BYTE, false, 16, 8);
   gl.enableVertexAttribArray(loc.aCol);
   gl.vertexAttribPointer(loc.aCol, 4, gl.UNSIGNED_BYTE, true, 16, 12);
   const ib = gl.createBuffer();
@@ -223,7 +234,7 @@ function frame(now) {
   gl.uniform3fv(loc.uEye, eye);
   gl.uniform2f(loc.uFog, r * 0.65, r);
   gl.uniform3fv(loc.uSky, SKY);
-  gl.uniform2f(loc.uAtlas, atlasSize[0] * 8, atlasSize[1] * 8);
+  gl.uniform2f(loc.uAtlas, atlasSize[0], atlasSize[1]);
   gl.uniform1i(loc.uTex, 0);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture);

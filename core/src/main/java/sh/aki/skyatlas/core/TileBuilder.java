@@ -24,7 +24,7 @@ public final class TileBuilder {
     /** Extra depth for columns on the tile's edge. */
     static final int EDGE_DEPTH = 6;
     /** Bump when the format changes; old tiles on disk are then made again. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     private static final byte[] MAGIC = {'S', 'K', 'A', '0' + VERSION};
 
     private final int minY;
@@ -40,8 +40,16 @@ public final class TileBuilder {
     /** One run of the same kind, from {@code top} down {@code length} blocks. */
     public record Run(int top, int length, Kind kind) {}
 
-    /** The runs of every column, z-major, top first. */
-    public List<List<Run>> columns(TileSource source) {
+    /**
+     * One column: its runs, top first, and how far down it was read. Between the runs it is air; below {@code bottom}
+     * nothing is known (the browser treats it as solid ground).
+     */
+    public record Column(int bottom, List<Run> runs) {
+        static final Column EMPTY = new Column(Integer.MIN_VALUE, List.of());
+    }
+
+    /** Every column, z-major. */
+    public List<Column> columns(TileSource source) {
         int[] top = new int[SIZE * SIZE];
         int[] floor = new int[SIZE * SIZE];
         for (int z = 0; z < SIZE; z++) {
@@ -51,12 +59,12 @@ public final class TileBuilder {
                 floor[i] = surface(source, x, z, top[i]);
             }
         }
-        List<List<Run>> out = new ArrayList<>(SIZE * SIZE);
+        List<Column> out = new ArrayList<>(SIZE * SIZE);
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
                 int i = z * SIZE + x;
                 if (top[i] < minY) {
-                    out.add(List.of());
+                    out.add(Column.EMPTY);
                     continue;
                 }
                 int bottom = floor[i];
@@ -65,7 +73,9 @@ public final class TileBuilder {
                 if (z > 0) bottom = Math.min(bottom, floor[i - SIZE]);
                 if (z < SIZE - 1) bottom = Math.min(bottom, floor[i + SIZE]);
                 if (x == 0 || z == 0 || x == SIZE - 1 || z == SIZE - 1) bottom = Math.min(bottom, floor[i] - EDGE_DEPTH);
-                out.add(runs(source, x, z, top[i], Math.max(bottom, minY)));
+                bottom = Math.max(bottom, minY);
+                List<Run> runs = runs(source, x, z, top[i], bottom);
+                out.add(runs.isEmpty() ? Column.EMPTY : new Column(bottom, runs));
             }
         }
         return out;
@@ -98,12 +108,12 @@ public final class TileBuilder {
 
     /** The whole tile, packed and gzipped. */
     public byte[] build(int tileX, int tileZ, TileSource source) {
-        List<List<Run>> columns = columns(source);
+        List<Column> columns = columns(source);
         Map<String, Integer> biomeIndex = new HashMap<>();
         List<String> biomes = new ArrayList<>();
         int[] columnBiome = new int[SIZE * SIZE];
         for (int i = 0; i < columns.size(); i++) {
-            List<Run> column = columns.get(i);
+            List<Run> column = columns.get(i).runs();
             int y = column.isEmpty() ? minY : column.get(0).top();
             String b = column.isEmpty() ? "minecraft:plains" : source.biome(i % SIZE, y, i / SIZE);
             columnBiome[i] = biomeIndex.computeIfAbsent(b, k -> {
@@ -113,8 +123,8 @@ public final class TileBuilder {
         }
         Map<Kind, Integer> index = new HashMap<>();
         List<Kind> palette = new ArrayList<>();
-        for (List<Run> column : columns) {
-            for (Run r : column) {
+        for (Column column : columns) {
+            for (Run r : column.runs()) {
                 index.computeIfAbsent(r.kind(), k -> {
                     palette.add(k);
                     return palette.size() - 1;
@@ -139,9 +149,10 @@ public final class TileBuilder {
             varint(out, biomes.size());
             for (String b : biomes) out.writeUTF(b);
             for (int i = 0; i < columns.size(); i++) {
-                List<Run> column = columns.get(i);
+                List<Run> column = columns.get(i).runs();
                 varint(out, columnBiome[i]);
                 varint(out, column.size());
+                if (!column.isEmpty()) varint(out, column.get(0).top() - columns.get(i).bottom());
                 for (Run r : column) {
                     varint(out, r.top() - minY);
                     varint(out, r.length());

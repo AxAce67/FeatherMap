@@ -48,9 +48,9 @@ class TileBuilderTest {
     @Test
     void flatGroundKeepsOnlyTheTopInTheMiddle() {
         var cols = new TileBuilder(-64).columns(new Terrain(flat(70), -100, -100));
-        assertEquals(List.of(new TileBuilder.Run(70, 1, STONE)), cols.get(10 * 32 + 10));
+        assertEquals(List.of(new TileBuilder.Run(70, 1, STONE)), cols.get(10 * 32 + 10).runs());
         // Edge columns go a little deeper, for the unknown neighbour.
-        assertEquals(List.of(new TileBuilder.Run(70, 1 + TileBuilder.EDGE_DEPTH, STONE)), cols.get(10 * 32));
+        assertEquals(List.of(new TileBuilder.Run(70, 1 + TileBuilder.EDGE_DEPTH, STONE)), cols.get(10 * 32).runs());
     }
 
     @Test
@@ -58,7 +58,7 @@ class TileBuilderTest {
         int[] g = flat(60);
         g[10 * 32 + 10] = 80;
         var cols = new TileBuilder(-64).columns(new Terrain(g, -100, -100));
-        assertEquals(List.of(new TileBuilder.Run(80, 21, STONE)), cols.get(10 * 32 + 10));
+        assertEquals(List.of(new TileBuilder.Run(80, 21, STONE)), cols.get(10 * 32 + 10).runs());
     }
 
     @Test
@@ -67,20 +67,45 @@ class TileBuilderTest {
         assertEquals(List.of(
                 new TileBuilder.Run(90, 1, LEAVES),
                 new TileBuilder.Run(62, 12, WATER),
-                new TileBuilder.Run(50, 1, STONE)), cols.get(5 * 32 + 5));
+                new TileBuilder.Run(50, 1, STONE)), cols.get(5 * 32 + 5).runs());
+    }
+
+    @Test
+    void airUnderALedgeIsKnownDownToTheNeighbour() {
+        // A grass ledge at 72 over open air; the next column down to 59.
+        TileSource ledge = new TileSource() {
+            @Override
+            public Kind kind(int x, int y, int z) {
+                if (x == 10 && z == 10) return y == 72 ? STONE : y <= 50 ? STONE : null;
+                return y <= 59 ? STONE : null;
+            }
+
+            @Override
+            public int top(int x, int z) {
+                return x == 10 && z == 10 ? 72 : 59;
+            }
+
+            @Override
+            public String biome(int x, int y, int z) {
+                return "minecraft:plains";
+            }
+        };
+        var col = new TileBuilder(-64).columns(ledge).get(10 * 32 + 10);
+        assertEquals(List.of(new TileBuilder.Run(72, 1, STONE)), col.runs());
+        assertEquals(59, col.bottom());
     }
 
     @Test
     void emptyColumnsStayEmpty() {
         var cols = new TileBuilder(-64).columns(new Terrain(flat(-100), -100, -100));
-        assertTrue(cols.stream().allMatch(List::isEmpty));
+        assertTrue(cols.stream().allMatch(c -> c.runs().isEmpty()));
     }
 
     @Test
     void packedTileReadsBack() throws IOException {
         byte[] packed = new TileBuilder(-64).build(3, -2, new Terrain(flat(50), 62, -100));
         try (var in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(packed)))) {
-            assertArrayEquals(new byte[] {'S', 'K', 'A', '2'}, in.readNBytes(4));
+            assertArrayEquals(new byte[] {'S', 'K', 'A', '3'}, in.readNBytes(4));
             assertEquals(3, in.readInt());
             assertEquals(-2, in.readInt());
             assertEquals(-64, in.readShort());
