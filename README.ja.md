@@ -24,8 +24,9 @@ Minecraft サーバー（Paper / Purpur）のワールドを、パソコンや�
 - **本物のブロックの絵と形**: Mojang からのダウンロードに同意したときに使います。同意しなければ単色です。
 - **昼と夜**: サーバーの時刻に合わせて変わり、夜はたいまつやランプのまわりが光ります。ワールドの時刻も出ます。
 - **プレイヤー**: いる場所を顔つきで表示します。選ぶと追いかけます。自分の場所を隠すこともできます。
-- **目印と範囲**: 自分で置く目印、ワールドの境界、ChunkyBorder、WorldGuard の保護範囲、GriefPrevention の土地。
+- **目印と範囲**: 自分で置く目印（14 種類のアイコンと好きな色）、ワールドの境界、ChunkyBorder、WorldGuard の保護範囲、GriefPrevention の土地。
 - **検索**: プレイヤー、目印、範囲、座標。
+- **距離**: 場所から場所まで、何ブロックあるか測れます。
 - **複数のサーバーを 1 つのページで**: 全部のサーバーの地図を切り替えて見られます。
 - ページを開いている間、**変化が自動で反映**されます。
 - ページもメッセージも日本語と英語があり、見る人の言語に合わせます。
@@ -58,6 +59,8 @@ Minecraft サーバー（Paper / Purpur）のワールドを、パソコンや�
 | `/map hide`、`show` | `feathermap.hide` | 自分の場所を隠す、また出す。名前は一覧に残る |
 | `/map marker add <名前>` | `feathermap.marker` | 立っている場所に目印を置く |
 | `/map marker remove <名前>`、`list` | `feathermap.marker` | 目印を消す、一覧を見る |
+| `/map marker look <名前>` | `feathermap.marker` | 目印のアイコンと色を、チャットで押して選ぶ |
+| `/map marker icon <アイコン> <名前>`、`color <色> <名前>` | `feathermap.marker` | 同じことを打って変える。色は `#2e7d32` のようにも書ける |
 | `/feathermap status` | `feathermap.admin` | 状態、地図のファイル、つながっているサーバー |
 | `/feathermap reload` | `feathermap.admin` | 設定を読み直す |
 | `/feathermap render [ワールド]` | `feathermap.admin` | 地図を少しずつ作り直す |

@@ -25,8 +25,9 @@ server's work and the map files small.
 - **Real block textures and shapes**, if you agree to download them from Mojang. Otherwise plain colours.
 - **Day and night**: follows the server's time, and torches and lamps glow at night. The time in the world is shown too.
 - **Players**: where they are, with their faces. Pick one to follow. Players can hide where they are.
-- **Markers and areas**: your own markers, the world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims.
+- **Markers and areas**: your own markers with 14 icons and any colour, the world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims.
 - **Search**: players, markers, areas and coordinates.
+- **Measuring**: how many blocks from one place to the next.
 - **Several servers on one page**: switch between the maps of all your servers.
 - **Changes appear by themselves** while the page is open.
 - The page and the messages are in English and Japanese, in each reader's language.
@@ -59,6 +60,8 @@ Anyone who can reach the port can see the map. Open the port only if that is wha
 | `/map hide`, `show` | `feathermap.hide` | Hide where you are, or show it again. Your name stays in the player list |
 | `/map marker add <name>` | `feathermap.marker` | Put a marker where you stand |
 | `/map marker remove <name>`, `list` | `feathermap.marker` | Remove or list markers |
+| `/map marker look <name>` | `feathermap.marker` | Click an icon and a colour for a marker |
+| `/map marker icon <icon> <name>`, `color <colour> <name>` | `feathermap.marker` | The same by typing; colours also as `#2e7d32` |
 | `/feathermap status` | `feathermap.admin` | State, map files and connected servers |
 | `/feathermap reload` | `feathermap.admin` | Read the settings again |
 | `/feathermap render [world]` | `feathermap.admin` | Make the map again, a little at a time |

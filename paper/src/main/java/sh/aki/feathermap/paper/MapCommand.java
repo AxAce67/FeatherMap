@@ -9,8 +9,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -18,6 +21,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.entity.Player;
+import sh.aki.feathermap.api.Icon;
 
 /** /map for players (the link, hiding, markers) and /feathermap for the server's owner. */
 final class MapCommand implements TabExecutor {
@@ -107,7 +111,10 @@ final class MapCommand implements TabExecutor {
                 return;
             }
             Lang.send(sender, "marker.list", pins.all().size());
-            for (Pins.Pin p : pins.all()) Lang.send(sender, "marker.one", p.name(), p.world(), p.x(), p.y(), p.z());
+            for (Pins.Pin p : pins.all()) {
+                Lang.send(sender, "marker.one", p.name(), p.world(), p.x(), p.y(), p.z(), Lang.get(sender, "marker.look")
+                        .clickEvent(ClickEvent.runCommand("/map marker look " + p.name())));
+            }
         } else if (sub.equals("add") && !name.isEmpty()) {
             if (!(sender instanceof Player player)) Lang.send(sender, "error.player-only");
             else if (name.length() > Pins.MAX_NAME) Lang.send(sender, "marker.long", Pins.MAX_NAME);
@@ -115,6 +122,25 @@ final class MapCommand implements TabExecutor {
             else {
                 Pins.Pin p = pins.add(name, player.getLocation());
                 Lang.send(sender, "marker.added", p.name(), p.x(), p.y(), p.z());
+                looks(sender, p);
+            }
+        } else if (sub.equals("look") && !name.isEmpty()) {
+            Pins.Pin p = pins.find(name);
+            if (p == null) Lang.send(sender, "marker.missing", name);
+            else looks(sender, p);
+        } else if ((sub.equals("icon") || sub.equals("color")) && args.length > 3) {
+            Pins.Pin p = pins.find(String.join(" ", Arrays.copyOfRange(args, 3, args.length)).strip());
+            Icon icon = Pins.icon(args[2]);
+            Integer color = Pins.color(args[2]);
+            if (p == null) {
+                Lang.send(sender, "marker.missing", String.join(" ", Arrays.copyOfRange(args, 3, args.length)).strip());
+            } else if (sub.equals("icon") ? icon == null : color == null) {
+                Lang.send(sender, sub.equals("icon") ? "marker.no-icon" : "marker.no-color", args[2]);
+                looks(sender, p);
+            } else {
+                Pins.Pin now = sub.equals("icon") ? p.look(icon, p.color()) : p.look(p.icon(), color);
+                pins.change(p, now);
+                Lang.send(sender, "marker.changed", now.name(), iconName(sender, now));
             }
         } else if (sub.equals("remove") && !name.isEmpty()) {
             Pins.Pin p = pins.find(name);
@@ -127,6 +153,29 @@ final class MapCommand implements TabExecutor {
         } else {
             sender.sendMessage(usageMarker(sender));
         }
+    }
+
+    /** The icon's name in the marker's colour. */
+    private static Component iconName(CommandSender to, Pins.Pin p) {
+        return Lang.get(to, "icon." + p.icon().name().toLowerCase(Locale.ROOT)).color(TextColor.color(p.color()));
+    }
+
+    /** Every icon and colour, to be clicked. */
+    private static void looks(CommandSender to, Pins.Pin p) {
+        List<Component> icons = new ArrayList<>(), colors = new ArrayList<>();
+        for (Icon i : Icon.values()) {
+            String id = i.name().toLowerCase(Locale.ROOT);
+            icons.add(choice(Lang.get(to, "icon." + id), i == p.icon(), "/map marker icon " + id + " " + p.name()));
+        }
+        Pins.COLORS.forEach((id, rgb) -> colors.add(choice(Lang.get(to, "color." + id).color(TextColor.color(rgb)), rgb == p.color(),
+                "/map marker color " + id + " " + p.name())));
+        Lang.send(to, "marker.icons", Component.join(JoinConfiguration.separator(Component.space()), icons));
+        Lang.send(to, "marker.colors", Component.join(JoinConfiguration.separator(Component.space()), colors));
+    }
+
+    private static Component choice(Component text, boolean now, String command) {
+        return text.decoration(TextDecoration.UNDERLINED, !now).decoration(TextDecoration.BOLD, now)
+                .clickEvent(ClickEvent.runCommand(command)).hoverEvent(HoverEvent.showText(Component.text(command)));
     }
 
     private static Component usageMarker(CommandSender to) {
@@ -194,8 +243,11 @@ final class MapCommand implements TabExecutor {
             if (sender.hasPermission("feathermap.hide")) options.addAll(List.of("hide", "show"));
             if (sender.hasPermission("feathermap.marker")) options.add("marker");
         } else if (args[0].equalsIgnoreCase("marker") && sender.hasPermission("feathermap.marker")) {
-            if (args.length == 2) options.addAll(List.of("add", "remove", "list"));
-            else if (args.length == 3 && args[1].equalsIgnoreCase("remove")) plugin.pins().all().forEach(p -> options.add(p.name()));
+            if (args.length == 2) options.addAll(List.of("add", "remove", "list", "look", "icon", "color"));
+            else if (args.length == 3 && args[1].equalsIgnoreCase("icon")) for (Icon i : Icon.values()) options.add(i.name().toLowerCase(Locale.ROOT));
+            else if (args.length == 3 && args[1].equalsIgnoreCase("color")) options.addAll(Pins.COLORS.keySet());
+            else if (args.length == 4 && (args[1].equalsIgnoreCase("icon") || args[1].equalsIgnoreCase("color"))
+                    || args.length == 3 && (args[1].equalsIgnoreCase("remove") || args[1].equalsIgnoreCase("look"))) plugin.pins().all().forEach(p -> options.add(p.name()));
         }
         String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
         Stream<String> fit = options.stream().filter(o -> o.toLowerCase(Locale.ROOT).startsWith(typed));

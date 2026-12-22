@@ -11,7 +11,7 @@ const T = ja ? {
   servers: 'サーバー', down: '停止中', online: n => `${n} 人`, away: n => `${n} につながりません`, time: '時間帯', live: 'サーバーの時刻に合わせる', day: '昼', night: '夜', dayNo: n => `${n} 日目`, rain: '雨', layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
   flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', close: '閉じる',
   follow: n => `${n} を追っています`, stop: 'やめる',
-  block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', closer: '近づく', whole: '全体を見る', chase: '追いかける', here: 'ここのブロック', size: '広さ', span: '範囲', empty: 'まだ作られていない場所です', player: 'プレイヤー', pin: '目印', unchase: '追うのをやめる', buried: '地中', copied: 'コピーしました',
+  block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', closer: '近づく', whole: '全体を見る', chase: '追いかける', here: 'ここのブロック', size: '広さ', span: '範囲', empty: 'まだ作られていない場所です', player: 'プレイヤー', pin: '目印', unchase: '追うのをやめる', buried: '地中', copied: 'コピーしました', measure: '距離を測る', nextPoint: '測りたい場所を押してください', height: '高さ', undo: '1 つ戻す',
   biome: 'バイオーム', chunk: 'チャンク', inNether: 'ネザーでの座標', inWorld: '地上での座標', blocks: n => `${n} ブロック`,
   envs: { normal: 'オーバーワールド', nether: 'ネザー', the_end: 'エンド' }, loading: n => `読み込み中 ${n}`,
   nogl: 'このブラウザでは 3D の表示が使えません。', lost: 'サーバーにつながりません',
@@ -22,7 +22,7 @@ const T = ja ? {
   servers: 'Servers', down: 'Not running', online: n => `${n} online`, away: n => `No answer from ${n}`, time: 'Time of day', live: 'Follow the server', day: 'Day', night: 'Night', dayNo: n => `Day ${n}`, rain: 'rain', layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
   flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
   follow: n => `Following ${n}`, stop: 'Stop',
-  block: 'Block', copyPos: 'Copy place', copyLink: 'Copy link', closer: 'Closer', whole: 'See all of it', chase: 'Follow', here: 'The block here', size: 'Size', span: 'From and to', empty: 'Nothing has been generated here yet', player: 'Player', pin: 'Marker', unchase: 'Stop following', buried: 'Underground', copied: 'Copied',
+  block: 'Block', copyPos: 'Copy place', copyLink: 'Copy link', closer: 'Closer', whole: 'See all of it', chase: 'Follow', here: 'The block here', size: 'Size', span: 'From and to', empty: 'Nothing has been generated here yet', player: 'Player', pin: 'Marker', unchase: 'Stop following', buried: 'Underground', copied: 'Copied', measure: 'Measure', nextPoint: 'Press the place to measure to', height: 'Height', undo: 'Undo the last point',
   biome: 'Biome', chunk: 'Chunk', inNether: 'In the Nether', inWorld: 'In the Overworld', blocks: n => `${n} blocks`,
   envs: { normal: 'Overworld', nether: 'Nether', the_end: 'The End' }, loading: n => `Loading ${n}`,
   nogl: 'This browser cannot show the 3D map (WebGL 2 is needed).', lost: 'No answer from the server',
@@ -518,7 +518,7 @@ async function pollChanges() {
 // ---- areas: borders, regions, claims (from /api/markers) ----
 // Each area is a low see-through wall along its outline with a line on top and at the bottom. The lines keep the same
 // width on screen, so the outline is there from straight above too; behind hills the top line shows faintly.
-let areaProg = null, areaLoc = null, areaLines = null, boxLines = null, areas = [];
+let areaProg = null, areaLoc = null, areaLines = null, boxLines = null, routeEdge = null, routeLines = null, areas = [];
 function setupAreas() {
   const vs = `#version 300 es
     in vec3 aPos; in vec3 aEnd; in float aSide; in vec4 aCol;
@@ -547,9 +547,10 @@ function setupAreas() {
   areaLoc = Object.fromEntries(['uVP', 'uOff', 'uView', 'uWide', 'uAlpha'].map(n => [n, gl.getUniformLocation(areaProg, n)]));
   areaLines = lineLayer();
   boxLines = lineLayer();
+  routeEdge = lineLayer(5); routeLines = lineLayer(2.4); // white on black, to be seen on snow and at night
 }
-function lineLayer() {
-  const l = { vao: gl.createVertexArray(), buf: gl.createBuffer(), walls: 0, faint: 0, count: 0 };
+function lineLayer(wide = 2.4) {
+  const l = { wide, vao: gl.createVertexArray(), buf: gl.createBuffer(), walls: 0, faint: 0, count: 0 };
   gl.bindVertexArray(l.vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, l.buf);
   for (const [name, n, type, at] of [['aPos', 3, gl.FLOAT, 0], ['aEnd', 3, gl.FLOAT, 12], ['aSide', 1, gl.FLOAT, 24], ['aCol', 4, gl.UNSIGNED_BYTE, 28]]) {
@@ -589,6 +590,15 @@ function frameBlock(b) {
   }
   fillLines(boxLines, [], edges, []);
 }
+/** The line from point to point while a distance is measured. */
+function drawRoute(points) {
+  if (!areaProg) setupAreas();
+  for (const [layer, c] of [[routeEdge, 0], [routeLines, 255]]) {
+    const lines = [];
+    for (let i = 1; i < points.length; i++) line(lines, ...[points[i - 1], points[i]].map(p => [p.x + 0.5, p.y + 1.1, p.z + 0.5]), [c, c, c], 255);
+    fillLines(layer, [], lines, []);
+  }
+}
 function setAreas(list) {
   areas = list = list.filter(a => layers[a.kind] !== false);
   const walls = [], tops = [], feet = [];
@@ -620,9 +630,9 @@ function drawAreas() {
   gl.uniform3f(areaLoc.uOff, -cam.x, -cam.y, -cam.z);
   gl.disable(gl.CULL_FACE); // both sides of the wall
   gl.uniform2f(areaLoc.uView, canvas.width, canvas.height);
-  gl.uniform1f(areaLoc.uWide, 2.4 * canvas.width / canvas.clientWidth);
-  for (const l of [areaLines, boxLines]) {
+  for (const l of [areaLines, boxLines, routeEdge, routeLines]) {
     if (!l.count) continue;
+    gl.uniform1f(areaLoc.uWide, l.wide * canvas.width / canvas.clientWidth);
     gl.bindVertexArray(l.vao);
     gl.disable(gl.DEPTH_TEST);
     gl.uniform1f(areaLoc.uAlpha, 0.6);

@@ -367,8 +367,32 @@ const words = id => id.replace(/^\w+:/, '').split(/[_/]/).map(w => w[0].toUpperC
 const nameOf = (kind, id) => names[kind]?.[id] ?? words(id);
 function picked(hit) {
   layerBox(false);
+  if (route) { if (hit) { route.push({ x: hit.x, y: hit.y, z: hit.z }); showRoute(); } return; }
   if (!hit || (spot && !chosen && hit.x === spot.x && hit.y === spot.y && hit.z === spot.z)) { if (view === 'place' || small.matches) show(null); return; }
   showSpot(hit);
+}
+// ---- measuring a distance: from the chosen place to every next one pressed ----
+let route = null; // the points, or null when nothing is measured
+function measure(from) {
+  show(null);
+  route = from ? [{ x: from.x, y: from.y ?? groundAt(from.x, from.z) - 1, z: from.z }] : null;
+  showRoute();
+}
+/** Along the ground, as on a map: height is told apart. */
+const lengthOf = points => points.reduce((sum, p, i) => i ? sum + Math.hypot(p.x - points[i - 1].x, p.z - points[i - 1].z) : 0, 0);
+const roughly = n => Math.round(n).toLocaleString();
+function showRoute() {
+  $('measure').hidden = !route;
+  document.body.classList.toggle('measuring', !!route);
+  drawRoute(route ?? []);
+  redraw();
+  if (!route) return;
+  const [a, b] = route, up = b && b.y - a.y;
+  const more = route.length === 1 ? T.nextPoint : route.length === 2 ? `X ${roughly(Math.abs(b.x - a.x))} · Z ${roughly(Math.abs(b.z - a.z))} · ${T.height} ${up > 0 ? '+' : ''}${up}` : '';
+  const undo = iconButton('undo', T.undo, () => { route.pop(); showRoute(); });
+  undo.disabled = route.length < 2;
+  $('measure').replaceChildren(icon('straighten'), el('div', '', el('b', '', T.blocks(roughly(lengthOf(route)))), ...(more ? [el('p', '', more)] : [])),
+    el('div', '', undo, iconButton('close', T.close, () => measure(null))));
 }
 // ---- choosing by name or coordinates ----
 const areaId = a => a.kind + a.label + a.points[0];
@@ -382,6 +406,7 @@ function choose(what) {
 }
 /** Opens the panel for it; from a list there is a way back. */
 function open(what, block = null) {
+  if (route) measure(null);
   stopFollowing();
   if (view !== 'place') cameFrom = view;
   spot = block; asked = null; frameBlock(block);
@@ -409,6 +434,7 @@ function seeArea(a) {
 }
 /** Opens the marker or player whose name or picture was pressed on the map. */
 function openMark(x, y) {
+  if (route) return false; // a point to measure to, whatever stands there
   let best = null, far = Infinity;
   for (const e of labels.values()) {
     if (!e.press) continue;
@@ -511,7 +537,7 @@ function card() {
   fact(icon('grid_on'), `${b.x >> 4}, ${b.z >> 4}`, T.chunk);
   parts.push(xyz({ x: place.x, y: place.y, z: place.z }),
     el('div', 'acts', act('content_copy', T.copyPos, () => copy([place.x, place.y, place.z].filter(v => v !== null).join(' '))), act('link', T.copyLink, () => copy(link())),
-      act('center_focus_strong', T.closer, () => fly(b.x + 0.5, b.z + 0.5, Math.min(cam.dist, 40), place.y ?? undefined))),
+      act('straighten', T.measure, () => measure(place.y === null ? b : place)), act('center_focus_strong', T.closer, () => fly(b.x + 0.5, b.z + 0.5, Math.min(cam.dist, 40), place.y ?? undefined))),
     list(facts));
   return parts;
 }
@@ -645,6 +671,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (!$('hints').hidden) endSearch();
     else if (!$('layerbox').hidden) layerBox(false);
+    else if (route) measure(null);
     else show(null);
     return;
   }
@@ -681,6 +708,7 @@ async function loadPins() {
 }
 function worldOpened() {
   allAreas = []; pins = []; flight = null;
+  if (route) measure(null);
   if (view === 'place' && chosen?.kind !== 'player') show(null);
   paintWorld($('layers').firstElementChild, worlds.find(w => w.name === world)?.env);
   loadAreas(); loadPins(); draw();
@@ -737,6 +765,7 @@ function placeLabels() {
   for (const [p] of near(pins.filter(p => layers[p.group ?? 'pins'] !== false && (chosen?.kind !== 'pin' || p.label !== chosen.label || p.x !== chosen.x || p.z !== chosen.z)), p => [p.x, p.z], 50)) put(`pin:${look(p)}`, p.x + 0.5, p.y + 1, p.z + 0.5, pinLabel(p));
   if (layers.players !== false) for (const p of players) if (isHere(p)) put(p.uuid, p.x, p.y, p.z, () => Object.assign(el('div', 'label player', p.name, face(p)), { press: () => { const now = players.find(o => o.uuid === p.uuid); if (now) choosePlayer(now); } }));
   if (spot && chosen?.kind !== 'pin') put(`block:${spot.x}:${spot.y}:${spot.z}`, spot.x + 0.5, spot.y + 1, spot.z + 0.5, () => el('div', 'label block', `${spot.x}, ${spot.y}, ${spot.z}`));
+  route?.forEach((p, i) => put(`route:${i}:${p.x}:${p.y}:${p.z}`, p.x + 0.5, p.y + 1.1, p.z + 0.5, () => el('div', 'label dot', i ? roughly(lengthOf(route.slice(0, i + 1))) : '')));
   for (const [id, e] of labels) if (!seen.has(id)) { e.remove(); labels.delete(id); }
 }
 
