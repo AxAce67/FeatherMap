@@ -87,6 +87,7 @@ final class Tiles {
     private final Map<String, Set<Long>> newLand = new ConcurrentHashMap<>();
     /** World -> tiles made before this time are made again (/feathermap render). */
     private final Map<String, Long> redoBefore = new ConcurrentHashMap<>();
+    private final long started = System.currentTimeMillis();
     private final AtomicInteger made = new AtomicInteger();
     private final AtomicLong packNanos = new AtomicLong();
 
@@ -111,6 +112,8 @@ final class Tiles {
         loadStale();
         removeOldTiles(root);
         Bukkit.getScheduler().runTaskTimer(plugin, this::runMainJobs, 1, 1);
+        // Also while running, so that a crash does not leave old blocks on the map.
+        Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::saveStale, 1200, 1200);
     }
 
     /**
@@ -168,6 +171,11 @@ final class Tiles {
         changes.put(k, now);
     }
 
+    /** Whether changes since then (ms) may have been forgotten, or missed because the server was off. */
+    boolean forgotten(long since) {
+        return since < Math.max(started, System.currentTimeMillis() - CHANGES_MS);
+    }
+
     /** Tiles of this world whose blocks changed after {@code since} (ms), as [x, z] pairs, for open pages. */
     List<int[]> changedSince(String world, long since) {
         long now = System.currentTimeMillis();
@@ -177,6 +185,7 @@ final class Tiles {
         for (var e : changes.entrySet()) {
             if (e.getValue() <= since || !e.getKey().startsWith(prefix)) continue;
             String[] p = e.getKey().substring(prefix.length()).split("/");
+            if (p.length != 2) continue; // a world whose name starts with this one's and a slash
             out.add(new int[] {Integer.parseInt(p[0]), Integer.parseInt(p[1])});
         }
         return out;
@@ -186,7 +195,7 @@ final class Tiles {
     CompletableFuture<Stored> get(World world, int tx, int tz) {
         String key = key(world.getName(), tx, tz);
         Path file = root.resolve(world.getName()).resolve(tx + "_" + tz + ".bin");
-        if (!stale.contains(key) && fresh(file)) return CompletableFuture.completedFuture(stored(file));
+        if (!stale.contains(key) && fresh(world.getName(), file, true)) return CompletableFuture.completedFuture(stored(file));
         if (empty(key, world.getName(), tx, tz)) return CompletableFuture.completedFuture(null);
         CompletableFuture<Stored> already = making.get(key);
         if (already != null) return already;
@@ -210,6 +219,7 @@ final class Tiles {
                 return write(file, bytes);
             }, workers);
             f.whenComplete((s, e) -> {
+                if (e != null) stale.add(k); // still to be made
                 making.remove(k);
                 if (e != null) plugin.getLogger().log(Level.WARNING, "Could not make tile " + k, e);
             });
@@ -217,11 +227,14 @@ final class Tiles {
         });
     }
 
-    /** Whether the tile is made and up to date (or has nothing in it), so nothing would be done for it. Any thread. */
-    boolean done(String world, int tx, int tz) {
+    /**
+     * Whether the tile is made and no change to it is known (or it has nothing in it). Its age does not count: that is
+     * looked at when someone opens it, or the whole world would be made again every few hours. Any thread.
+     */
+    boolean made(String world, int tx, int tz) {
         String key = key(world, tx, tz);
         if (nothing.contains(key)) return true;
-        return !stale.contains(key) && fresh(root.resolve(world).resolve(tx + "_" + tz + ".bin"));
+        return !stale.contains(key) && fresh(world, root.resolve(world).resolve(tx + "_" + tz + ".bin"), false);
     }
 
     /** Told that no chunk here is finished, as read from the world's files. */
@@ -245,7 +258,7 @@ final class Tiles {
     CompletableFuture<Stored> getFar(World world, int tx, int tz) {
         String key = key(world.getName(), tx, tz);
         Path file = farFile(world, tx, tz);
-        if (!staleFar.contains(key) && fresh(file)) return CompletableFuture.completedFuture(stored(file));
+        if (!staleFar.contains(key) && fresh(world.getName(), file, true)) return CompletableFuture.completedFuture(stored(file));
         if (empty(key, world.getName(), tx, tz)) return CompletableFuture.completedFuture(null);
         CompletableFuture<Stored> already = makingFar.get(key);
         if (already != null) return already;
@@ -258,6 +271,7 @@ final class Tiles {
                 return write(file, new FarBuilder(world.getMinHeight()).build(tx, tz, source));
             }, workers);
             f.whenComplete((s, e) -> {
+                if (e != null) staleFar.add(k);
                 makingFar.remove(k);
                 if (e != null && !(e.getCause() instanceof Busy)) plugin.getLogger().log(Level.WARNING, "Could not make far view " + k, e);
             });
@@ -313,12 +327,12 @@ final class Tiles {
         }
     }
 
-    private boolean fresh(Path file) {
+    private boolean fresh(String world, Path file, boolean young) {
         try {
             if (!Files.isRegularFile(file)) return false;
-            Long redo = redoBefore.get(file.getParent().getFileName().toString());
+            Long redo = redoBefore.get(world);
             return (redo == null || Files.getLastModifiedTime(file).toMillis() > redo)
-                    && (maxAgeMs <= 0 || Files.getLastModifiedTime(file).toMillis() > System.currentTimeMillis() - maxAgeMs);
+                    && (!young || maxAgeMs <= 0 || Files.getLastModifiedTime(file).toMillis() > System.currentTimeMillis() - maxAgeMs);
         } catch (IOException e) {
             return false;
         }
@@ -559,6 +573,7 @@ final class Tiles {
                 List<String> keys = Files.readAllLines(staleFile());
                 stale.addAll(keys);
                 staleFar.addAll(keys);
+                saved = Set.copyOf(keys);
             }
         } catch (IOException e) {
             plugin.getLogger().log(Level.WARNING, "Could not read stale tiles; they may show old blocks", e);
@@ -567,11 +582,22 @@ final class Tiles {
 
     void close() {
         workers.shutdownNow();
+        saveStale();
+    }
+
+    private Set<String> saved = Set.of();
+
+    private synchronized void saveStale() {
+        // Those being made count too: they are not finished yet.
+        Set<String> all = new java.util.HashSet<>(stale);
+        for (Set<String> more : List.of(staleFar, making.keySet(), makingFar.keySet())) all.addAll(more);
+        if (all.equals(saved)) return;
         try {
             Files.createDirectories(root);
-            Set<String> all = new java.util.HashSet<>(stale);
-            all.addAll(staleFar);
-            Files.write(staleFile(), all);
+            Path tmp = staleFile().resolveSibling("stale.txt.tmp");
+            Files.write(tmp, all);
+            Files.move(tmp, staleFile(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            saved = all;
         } catch (IOException e) {
             plugin.getLogger().log(Level.WARNING, "Could not save stale tiles", e);
         }

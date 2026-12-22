@@ -108,7 +108,8 @@ final class Shapes {
             if (j == null) break;
             if (j.has("textures")) {
                 for (var e : j.getAsJsonObject("textures").entrySet()) {
-                    if (e.getValue().isJsonPrimitive()) textures.putIfAbsent(e.getKey(), e.getValue().getAsString());
+                    String t = texture(e.getValue());
+                    if (t != null) textures.putIfAbsent(e.getKey(), t);
                 }
             }
             if (elements == null && j.has("elements")) elements = j.getAsJsonArray("elements");
@@ -138,10 +139,19 @@ final class Shapes {
         Object turn = 0;
         if (el.has("rotation")) {
             JsonObject r = el.getAsJsonObject("rotation");
+            String axisName = r.has("axis") ? r.get("axis").getAsString() : "y";
             double angle = r.has("angle") ? r.get("angle").getAsDouble() : 0;
+            if (!r.has("axis")) {
+                // Since 26.3 also a turn for each axis. The game uses it to turn further around one of them.
+                double x = turn(r, "x"), y = turn(r, "y"), z = turn(r, "z");
+                boolean over = Math.abs(x) == 180 && Math.abs(z) == 180; // the same as turning the rest of the way around y
+                if (over || x == 0 && z == 0) angle = over ? 180 - y : y;
+                else if (y == 0 && z == 0) { axisName = "x"; angle = x; }
+                else if (x == 0 && y == 0) { axisName = "z"; angle = z; }
+            }
             if (angle != 0) {
                 double[] o = r.has("origin") ? vec(r.getAsJsonArray("origin")) : new double[] {8, 8, 8};
-                int axis = "xyz".indexOf(r.get("axis").getAsString());
+                int axis = "xyz".indexOf(axisName);
                 boolean rescale = r.has("rescale") && r.get("rescale").getAsBoolean();
                 turn = List.of(axis, num(angle), num(o[0]), num(o[1]), num(o[2]), rescale ? 1 : 0);
             }
@@ -156,6 +166,16 @@ final class Shapes {
             any |= face != null;
         }
         return any ? out : null;
+    }
+
+    private static double turn(JsonObject rotation, String axis) {
+        return rotation.has(axis) ? rotation.get(axis).getAsDouble() : 0;
+    }
+
+    /** The picture's name in a model's texture list: plain text, or since Minecraft 26.1 also an object with "sprite". */
+    static String texture(JsonElement e) {
+        if (e.isJsonObject()) e = e.getAsJsonObject().get("sprite");
+        return e != null && e.isJsonPrimitive() ? e.getAsString() : null;
     }
 
     private Object face(JsonObject f, int side, double[] a, double[] b, Map<String, String> textures) {

@@ -11,7 +11,8 @@ import java.nio.file.Files;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
@@ -33,6 +34,10 @@ final class WebServer {
             "/style.css", "style.css");
     /** Far enough for any world border (30 million blocks). */
     private static final int MAX_TILE = 30_000_000 / 32 + 1;
+
+    private static final int MAX_THREADS = 64;
+    /** Java's own setting for how many seconds a request may take to arrive; without it, forever. */
+    private static final String REQUEST_TIME = "sun.net.httpserver.maxReqTime";
 
     private final HttpServer server;
     private final ExecutorService threads;
@@ -65,11 +70,15 @@ final class WebServer {
         this.given = given;
         this.log = log;
         AtomicInteger n = new AtomicInteger();
-        threads = Executors.newFixedThreadPool(8, r -> {
+        // Visitors on slow lines hold a thread each, so there are many; unused ones end. One who never finishes asking is cut off.
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(MAX_THREADS, MAX_THREADS, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
             Thread t = new Thread(r, "FeatherMap-web-" + n.incrementAndGet());
             t.setDaemon(true);
             return t;
         });
+        pool.allowCoreThreadTimeOut(true);
+        threads = pool;
+        if (System.getProperty(REQUEST_TIME) == null) System.setProperty(REQUEST_TIME, "20");
         server = HttpServer.create(new InetSocketAddress(bind, port), 64);
         server.setExecutor(threads);
         server.createContext("/", this::handle);
@@ -83,13 +92,14 @@ final class WebServer {
 
     private void handle(HttpExchange ex) throws IOException {
         String path = ex.getRequestURI().getPath();
-        if (path.startsWith("/api/far/") && isGet(ex)) {
-            far(ex, path.substring(9));
+        String raw = ex.getRequestURI().getRawPath(); // still encoded: a world's name may have a slash in it
+        if (raw.startsWith("/api/far/") && isGet(ex)) {
+            far(ex, raw.substring(9));
             return;
         }
-        if (path.startsWith("/api/tile/") && isGet(ex)) {
+        if (raw.startsWith("/api/tile/") && isGet(ex)) {
             // Answered when the tile is ready, without holding one of the few web threads while it is made.
-            tile(ex, path.substring(10));
+            tile(ex, raw.substring(10));
             return;
         }
         if (path.startsWith("/s/") && isGet(ex)) {
@@ -219,7 +229,9 @@ final class WebServer {
                 first = false;
             }
         }
-        json(ex, out.append("]}").toString());
+        out.append(']');
+        if (since > 0 && tiles.forgotten(since)) out.append(",\"missed\":true"); // the page looks at all of its tiles again
+        json(ex, out.append('}').toString());
     }
 
     private void page(HttpExchange ex, String path) throws IOException {
@@ -312,10 +324,15 @@ final class WebServer {
         send(ex, 200, "application/json; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** /api/tile/&lt;world&gt;/&lt;x&gt;/&lt;z&gt; */
+    /** The world with this name, as it stands in an address. */
+    private static World world(String encoded) {
+        return Bukkit.getWorld(java.net.URLDecoder.decode(encoded.replace("+", "%2B"), StandardCharsets.UTF_8));
+    }
+
+    /** /api/tile/&lt;world&gt;/&lt;x&gt;/&lt;z&gt; (the copy below: giving up on waiting must not stop the tile itself) */
     private void tile(HttpExchange ex, String rest) {
         String[] parts = rest.split("/");
-        World world = parts.length == 3 ? Bukkit.getWorld(java.net.URLDecoder.decode(parts[0], StandardCharsets.UTF_8)) : null;
+        World world = parts.length == 3 ? world(parts[0]) : null;
         int tx = 0, tz = 0;
         try {
             if (world != null) {
@@ -329,7 +346,7 @@ final class WebServer {
             finish(ex, 404, null, null);
             return;
         }
-        tiles.get(world, tx, tz).orTimeout(30, TimeUnit.SECONDS).whenCompleteAsync((stored, e) -> {
+        tiles.get(world, tx, tz).copy().orTimeout(30, TimeUnit.SECONDS).whenCompleteAsync((stored, e) -> {
             if (e != null) {
                 // Too busy, or slow: the page tries again shortly.
                 ex.getResponseHeaders().set("Retry-After", "3");
@@ -354,7 +371,7 @@ final class WebServer {
      * int x, int z, int length, then that many bytes (one gzip file). Length 0: never generated; -1: not ready, ask again.
      */
     private void far(HttpExchange ex, String rest) {
-        World world = Bukkit.getWorld(java.net.URLDecoder.decode(rest, StandardCharsets.UTF_8));
+        World world = world(rest);
         String q = ex.getRequestURI().getRawQuery();
         java.util.List<int[]> list = new java.util.ArrayList<>();
         try {
@@ -375,7 +392,7 @@ final class WebServer {
         }
         java.util.List<CompletableFuture<Tiles.Stored>> parts = new java.util.ArrayList<>();
         for (int[] t : list) {
-            parts.add(tiles.getFar(world, t[0], t[1]).orTimeout(30, TimeUnit.SECONDS).exceptionally(e -> BUSY));
+            parts.add(tiles.getFar(world, t[0], t[1]).copy().orTimeout(30, TimeUnit.SECONDS).exceptionally(e -> BUSY));
         }
         CompletableFuture.allOf(parts.toArray(CompletableFuture[]::new)).whenCompleteAsync((v, e) -> {
             try (ex) {

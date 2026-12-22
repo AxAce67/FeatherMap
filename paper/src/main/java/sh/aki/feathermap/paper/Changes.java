@@ -1,6 +1,8 @@
 package sh.aki.feathermap.paper;
 
+import com.destroystokyo.paper.event.block.BlockDestroyEvent;
 import java.util.List;
+import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
@@ -11,17 +13,24 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockFormEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockGrowEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.FluidLevelChangeEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
+import org.bukkit.event.block.SpongeAbsorbEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 
 /** Marks tiles stale when their blocks change, so they are made again the next time someone looks. */
@@ -45,6 +54,46 @@ final class Changes implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void on(BlockPlaceEvent e) {
+        touch(e.getBlock());
+        if (e instanceof BlockMultiPlaceEvent m) states(m.getReplacedBlockStates()); // beds, doors
+    }
+
+    /** Water and lava from a bucket; what flows from there is reported by itself. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void on(PlayerBucketEmptyEvent e) {
+        touch(e.getBlock());
+        if (e.getBucket() == Material.LAVA_BUCKET) tiles.touchLight(e.getBlock().getWorld(), e.getBlock().getX(), e.getBlock().getZ(), 14);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void on(PlayerBucketFillEvent e) {
+        touch(e.getBlock());
+    }
+
+    /** Flowing water and lava that dries up. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void on(FluidLevelChangeEvent e) {
+        touch(e.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void on(SpongeAbsorbEvent e) {
+        states(e.getBlocks());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void on(BlockFertilizeEvent e) {
+        states(e.getBlocks());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void on(PortalCreateEvent e) {
+        states(e.getBlocks());
+    }
+
+    /** Blocks that lose what they stood on: torches, flowers, the other half of a bed. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void on(BlockDestroyEvent e) {
         touch(e.getBlock());
     }
 
@@ -126,7 +175,11 @@ final class Changes implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void on(StructureGrowEvent e) {
-        for (BlockState s : e.getBlocks()) tiles.touch(s.getWorld(), s.getX(), s.getZ());
+        states(e.getBlocks());
+    }
+
+    private void states(List<? extends BlockState> blocks) {
+        for (BlockState s : blocks) tiles.touch(s.getWorld(), s.getX(), s.getZ());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

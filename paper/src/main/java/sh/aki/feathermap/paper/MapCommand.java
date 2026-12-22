@@ -152,7 +152,7 @@ final class MapCommand implements TabExecutor {
                 List<World> worlds = plugin.shown().list();
                 if (args.length > 1) {
                     World w = Bukkit.getWorld(args[1]);
-                    if (w == null) {
+                    if (w == null || plugin.shown().hidden(w.getName())) {
                         Lang.send(sender, "admin.no-world", args[1]);
                         return;
                     }
@@ -189,7 +189,7 @@ final class MapCommand implements TabExecutor {
         List<String> options = new ArrayList<>();
         if (command.getName().equals("feathermap")) {
             if (args.length == 1) options.addAll(List.of("status", "reload", "render", "pause", "resume"));
-            else if (args.length == 2 && args[0].equalsIgnoreCase("render")) Bukkit.getWorlds().forEach(w -> options.add(w.getName()));
+            else if (args.length == 2 && args[0].equalsIgnoreCase("render")) plugin.shown().list().forEach(w -> options.add(w.getName()));
         } else if (args.length == 1) {
             if (sender.hasPermission("feathermap.hide")) options.addAll(List.of("hide", "show"));
             if (sender.hasPermission("feathermap.marker")) options.add("marker");

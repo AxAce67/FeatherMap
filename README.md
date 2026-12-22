@@ -35,7 +35,7 @@ Dark caves are not on the map.
 
 ## Requirements
 
-- Paper 1.21.8 or newer, or a fork such as Purpur. Tested on Paper 1.21.8 so far.
+- Paper 1.21.8 or newer, or a fork such as Purpur. Tested on Paper 1.21.8, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1 (alpha).
 - Java 21 or newer (whatever your Paper version needs)
 - A free port for the page (8190 by default)
 - A browser with WebGL2

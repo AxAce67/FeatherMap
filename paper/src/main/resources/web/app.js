@@ -33,6 +33,9 @@ const $ = id => document.getElementById(id);
 const canvas = $('map');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
 const touch = matchMedia('(pointer: coarse)').matches;
+// Phones take the graphics away from pages in the background: start again, at the same place, when they are back.
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 let SKY = [0.875, 0.906, 0.933]; // follows the light or dark page
 
 // ---- camera ----
@@ -229,7 +232,7 @@ worker.onmessage = e => {
     free(f.solid);
     f.solid = m.type === 'farmesh' ? upload(m.solid) : null;
     if (m.type === 'farmesh') quadIndices(m.solid.byteLength / 48);
-    f.state = 'ready'; f.base = m.base; f.yLo = m.yLo; f.yHi = m.yHi;
+    f.state = f.changed ? 'stale' : 'ready'; f.retry = 0; f.changed = false; f.base = m.base; f.yLo = m.yLo; f.yHi = m.yHi;
     redraw();
     return;
   }
@@ -249,7 +252,9 @@ worker.onmessage = e => {
   } else if (m.type === 'empty') {
     free(t.solid); free(t.clear);
     t.solid = t.clear = null; t.state = 'empty';
-  } else if (t.state !== 'ready') {
+  } else if (t.state === 'ready') {
+    t.again = performance.now() + 3000; // it changed, but the new one could not be had yet
+  } else {
     // Busy server: try again soon. Anything else: a little later.
     t.state = 'failed'; t.retry = performance.now() + (m.busy ? 1500 : 5000);
   }
@@ -307,6 +312,7 @@ function schedule() {
     if (d > r + S) continue;
     const t = tiles.get(key(tx, tz));
     if (!t || (t.state === 'failed' && performance.now() > t.retry)) want.push([d, tx, tz]);
+    else if (t.again < performance.now() && t.state !== 'loading' && t.state !== 'came') { t.again = undefined; worker.postMessage({ type: 'load', tx, tz }); }
   }
   want.sort((a, b) => a[0] - b[0]);
   for (const [, tx, tz] of want) {
@@ -491,12 +497,16 @@ async function pollChanges() {
       const r = await (await fetch(`${base}api/changes?world=${encodeURIComponent(world)}&since=${changesSince}`)).json();
       if (w === opened) {
         if (changesSince) {
-          for (const [tx, tz] of r.tiles) {
+          // After a long time in the background the server no longer knows what changed: then everything is looked at again.
+          const changed = r.missed ? [...tiles.values(), ...farTiles.values()].map(t => [t.tx, t.tz]) : r.tiles;
+          for (const [tx, tz] of changed) {
             const t = tiles.get(key(tx, tz));
-            if (t && (t.state === 'ready' || t.state === 'empty')) worker.postMessage({ type: 'load', tx, tz });
+            if (t) t.again = 0; // one just on its way may still be the old one
             const f = farTiles.get(key(tx, tz));
             if (f && f.state === 'ready') { f.state = 'stale'; f.retry = 0; }
+            else if (f) f.changed = true;
           }
+          if (changed.length) schedule();
         }
         changesSince = r.now;
       }
@@ -879,7 +889,7 @@ function moved() {
   clearTimeout(hashTimer);
   hashTimer = setTimeout(() => {
     const deg = r => Math.round(r * 180 / Math.PI);
-    history.replaceState(null, '', `#${encodeURIComponent(world)}:${Math.round(cam.x)},${Math.round(cam.z)},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}`);
+    history.replaceState(null, '', `#${server === 'this' ? '' : server + '/'}${encodeURIComponent(world)}:${Math.round(cam.x)},${Math.round(cam.z)},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}`);
   }, 400);
 }
 

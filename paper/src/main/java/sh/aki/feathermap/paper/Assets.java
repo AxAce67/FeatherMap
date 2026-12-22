@@ -62,6 +62,8 @@ final class Assets {
         }
     }
 
+    private static final Object ONE = new Object();
+
     private final Path dir;
     private final Logger log;
     private volatile Files3 ready;
@@ -102,8 +104,9 @@ final class Assets {
         for (Biome b : RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME)) biomes.add(b.getKey().toString());
         background(() -> {
             try {
-                Path jar = gameFile(version);
-                make(jar, files, biomes);
+                synchronized (ONE) { // a reload of the settings must not start a second download into the same file
+                    if (!files.exist()) make(gameFile(version), files, biomes);
+                }
                 ready = files;
                 log.info("Block textures ready; reload the map page to see them.");
                 onReady.run();
@@ -416,7 +419,10 @@ final class Assets {
             JsonObject m = json(zip, "assets/minecraft/models/" + strip(model) + ".json");
             if (m == null) break;
             if (m.has("textures")) {
-                for (var e : m.getAsJsonObject("textures").entrySet()) textures.putIfAbsent(e.getKey(), e.getValue().getAsString());
+                for (var e : m.getAsJsonObject("textures").entrySet()) {
+                    String t = Shapes.texture(e.getValue());
+                    if (t != null) textures.putIfAbsent(e.getKey(), t);
+                }
             }
             if (elements == null && m.has("elements")) elements = m.getAsJsonArray("elements");
             model = m.has("parent") ? m.get("parent").getAsString() : null;

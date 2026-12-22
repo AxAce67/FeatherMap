@@ -14,7 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -32,14 +31,15 @@ import org.bukkit.entity.Player;
  */
 final class Heads {
 
-    private static final long MAX_AGE_MS = 24 * 60 * 60 * 1000L;
+    private static final long MAX_AGE_MS = 24 * 60 * 60 * 1000L, RETRY_MS = 5 * 60 * 1000L;
     private static final String[] DEFAULTS = {"alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"};
 
     private final Path dir;
     private final Assets assets;
     private final Logger log;
     private final Map<UUID, byte[]> faces = new ConcurrentHashMap<>();
-    private final Set<UUID> asked = ConcurrentHashMap.newKeySet();
+    /** Player -> when to look again: in a day, or soon if it did not work. */
+    private final Map<UUID, Long> next = new ConcurrentHashMap<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "FeatherMap-heads");
         t.setDaemon(true);
@@ -61,7 +61,9 @@ final class Heads {
     /** Makes the player's face in the background if it is missing or old. Main thread (reads the profile). */
     void want(Player player) {
         UUID id = player.getUniqueId();
-        if (!asked.add(id)) return;
+        long now = System.currentTimeMillis();
+        if (next.getOrDefault(id, 0L) > now) return;
+        next.put(id, now + RETRY_MS);
         URL skin = player.getPlayerProfile().getTextures().getSkin();
         worker.execute(() -> make(id, skin));
     }
@@ -69,16 +71,21 @@ final class Heads {
     private void make(UUID id, URL skin) {
         Path file = dir.resolve(id + ".png");
         try {
-            if (Files.isRegularFile(file) && System.currentTimeMillis() - Files.getLastModifiedTime(file).toMillis() < MAX_AGE_MS) {
-                faces.put(id, Files.readAllBytes(file));
-                return;
+            if (Files.isRegularFile(file)) {
+                faces.putIfAbsent(id, Files.readAllBytes(file)); // an old one too, until there is a new one
+                long until = Files.getLastModifiedTime(file).toMillis() + MAX_AGE_MS;
+                if (until > System.currentTimeMillis()) {
+                    next.put(id, until);
+                    return;
+                }
             }
             BufferedImage picture = null;
             if (skin != null && skin.getHost().equals("textures.minecraft.net")) {
                 HttpRequest req = HttpRequest.newBuilder(URI.create(skin.toString().replace("http://", "https://")))
                         .timeout(Duration.ofSeconds(20)).build();
                 HttpResponse<byte[]> res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
-                if (res.statusCode() == 200) picture = ImageIO.read(new ByteArrayInputStream(res.body()));
+                if (res.statusCode() != 200) throw new IOException("HTTP " + res.statusCode());
+                picture = ImageIO.read(new ByteArrayInputStream(res.body()));
             }
             if (picture == null) picture = standard(id);
             if (picture == null) return;
@@ -86,13 +93,11 @@ final class Heads {
             Files.createDirectories(dir);
             Files.write(file, png);
             faces.put(id, png);
+            next.put(id, System.currentTimeMillis() + MAX_AGE_MS);
         } catch (IOException | RuntimeException e) {
             log.log(Level.FINE, "Could not make the face of " + id, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } finally {
-            // Ask again later, so a changed skin shows within a day.
-            if (!faces.containsKey(id)) asked.remove(id);
         }
     }
 

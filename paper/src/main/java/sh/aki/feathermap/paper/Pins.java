@@ -1,13 +1,16 @@
 package sh.aki.feathermap.paper;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.Location;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 /** Named places put on the map with /map marker, kept in pins.yml. Changed on the main thread, read from any. */
@@ -25,13 +28,31 @@ final class Pins {
         this.file = file;
         this.log = log;
         List<Pin> read = new ArrayList<>();
-        for (Map<?, ?> m : YamlConfiguration.loadConfiguration(file.toFile()).getMapList("pins")) {
+        for (Map<?, ?> m : read().getMapList("pins")) {
             if (m.get("name") instanceof String name && m.get("world") instanceof String world && m.get("x") instanceof Number x
                     && m.get("y") instanceof Number y && m.get("z") instanceof Number z) {
                 read.add(new Pin(name, world, x.intValue(), y.intValue(), z.intValue()));
             }
         }
         pins = List.copyOf(read);
+    }
+
+    private YamlConfiguration read() {
+        YamlConfiguration y = new YamlConfiguration();
+        if (!Files.isRegularFile(file)) return y;
+        try {
+            y.load(file.toFile());
+        } catch (IOException | InvalidConfigurationException e) {
+            // Put aside, or the next marker would be saved over all the others.
+            Path aside = file.resolveSibling(file.getFileName() + ".broken-" + System.currentTimeMillis());
+            log.log(Level.SEVERE, "Could not read the markers; the file is kept as " + aside.getFileName(), e);
+            try {
+                Files.move(file, aside);
+            } catch (IOException again) {
+                log.log(Level.SEVERE, "Could not rename " + file, again);
+            }
+        }
+        return y;
     }
 
     List<Pin> all() {
@@ -62,7 +83,10 @@ final class Pins {
         YamlConfiguration y = new YamlConfiguration();
         y.set("pins", next.stream().map(p -> Map.of("name", p.name(), "world", p.world(), "x", p.x(), "y", p.y(), "z", p.z())).toList());
         try {
-            y.save(file.toFile());
+            Files.createDirectories(file.toAbsolutePath().getParent());
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(tmp, y.saveToString());
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             log.log(Level.WARNING, "Could not save " + file, e);
         }

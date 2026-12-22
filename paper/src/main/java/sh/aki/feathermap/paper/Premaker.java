@@ -33,7 +33,7 @@ final class Premaker {
 
     private record Job(String world, int tx, int tz) {}
 
-    private record Place(String name, Path folder, World.Environment env, int spawnTx, int spawnTz, Set<Long> loaded) {}
+    private record Place(String name, Path folder, int spawnTx, int spawnTz, Set<Long> loaded) {}
 
     private final Plugin plugin;
     private final Tiles tiles;
@@ -102,21 +102,21 @@ final class Premaker {
             // Chunks in memory may not be in the region files yet.
             Set<Long> loaded = new HashSet<>();
             for (Chunk c : w.getLoadedChunks()) loaded.add(Tiles.at(c.getX() >> 1, c.getZ() >> 1));
-            places.add(new Place(w.getName(), w.getWorldFolder().toPath(), w.getEnvironment(),
+            places.add(new Place(w.getName(), regionFolder(w),
                     w.getSpawnLocation().getBlockX() >> 5, w.getSpawnLocation().getBlockZ() >> 5, loaded));
         }
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             List<Job> jobs = new ArrayList<>();
             for (Place p : places) {
                 List<Job> here = new ArrayList<>();
-                Path folder = regionFolder(p);
+                Path folder = p.folder();
                 Set<Long> land = generatedTiles(folder);
                 if (land == null) continue; // could not be read: nothing is known about this world
                 land.addAll(p.loaded());
                 tiles.landKnown(p.name(), land);
                 for (long t : land) {
                     int tx = (int) (t >> 32), tz = (int) t;
-                    if (!tiles.done(p.name(), tx, tz)) here.add(new Job(p.name(), tx, tz));
+                    if (!tiles.made(p.name(), tx, tz)) here.add(new Job(p.name(), tx, tz));
                 }
                 // Around the explored land lie chunks that were only begun. One region file after another.
                 here.sort(Comparator.comparingInt((Job j) -> j.tx() >> 4).thenComparingInt(j -> j.tz() >> 4));
@@ -143,18 +143,31 @@ final class Premaker {
         });
     }
 
-    private static Path regionFolder(Place p) {
-        return switch (p.env()) {
-            case NETHER -> p.folder().resolve("DIM-1").resolve("region");
-            case THE_END -> p.folder().resolve("DIM1").resolve("region");
-            default -> p.folder().resolve("region");
+    /** Main thread. */
+    private static Path regionFolder(World w) {
+        return regionFolder(w.getWorldFolder().toPath(), w.getEnvironment(), w.getKey().getNamespace(), w.getKey().getKey());
+    }
+
+    /**
+     * Where a world's region files are: up to 1.21 in the world's own folder, since 26.1 in dimensions/&lt;its id&gt; (the
+     * server may name either that folder or the one around it). {@code null} if there is none.
+     */
+    static Path regionFolder(Path world, World.Environment env, String namespace, String id) {
+        Path old = switch (env) {
+            case NETHER -> world.resolve("DIM-1");
+            case THE_END -> world.resolve("DIM1");
+            default -> world;
         };
+        for (Path p : List.of(world.resolve("dimensions").resolve(namespace).resolve(id), old, world)) {
+            if (Files.isDirectory(p.resolve("region"))) return p.resolve("region");
+        }
+        return null;
     }
 
     /** Tiles holding at least one chunk saved in the region files, or {@code null} if those could not be read. */
     private Set<Long> generatedTiles(Path folder) {
+        if (folder == null) return null; // not where it is expected: say nothing, rather than that the world is empty
         Set<Long> out = new HashSet<>();
-        if (!Files.isDirectory(folder)) return out;
         try (var files = Files.list(folder)) {
             for (Path f : files.toList()) {
                 Matcher m = REGION.matcher(f.getFileName().toString());
