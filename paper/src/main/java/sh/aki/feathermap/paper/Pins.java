@@ -68,13 +68,13 @@ final class Pins {
         }
     }
 
-    /** The pins of this world as a JSON array. */
-    String json(String world) {
+    /** The pins of this world, or of every world on the map for {@code null}, as a JSON array. */
+    String json(String world, Shown shown) {
         StringBuilder b = new StringBuilder("[");
         for (Pin p : pins) {
-            if (!p.world().equals(world)) continue;
+            if (shown.hidden(p.world()) || world != null && !p.world().equals(world)) continue;
             if (b.length() > 1) b.append(',');
-            b.append("{\"label\":").append(Live.quote(p.name())).append(",\"x\":").append(p.x()).append(",\"y\":").append(p.y())
+            b.append("{\"label\":").append(Live.quote(p.name())).append(",\"world\":").append(Live.quote(p.world())).append(",\"x\":").append(p.x()).append(",\"y\":").append(p.y())
                     .append(",\"z\":").append(p.z()).append('}');
         }
         return b.append(']').toString();

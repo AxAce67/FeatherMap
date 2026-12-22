@@ -41,13 +41,15 @@ final class WebServer {
     private final Heads heads;
     private final Markers markers;
     private final Pins pins;
-    private final String info;
+    private final String title, name;
+    private final Shown shown;
+    private final Others others;
     private final Assets assets;
     private final Logger log;
     private final java.nio.file.Path custom;
 
     /** {@code custom}: a folder whose files replace the built-in page files of the same name, if present. */
-    WebServer(String bind, int port, String title, Tiles tiles, Live live, Heads heads, Markers markers, Pins pins, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
+    WebServer(String bind, int port, String title, String name, Shown shown, Others others, Tiles tiles, Live live, Heads heads, Markers markers, Pins pins, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
         this.assets = assets;
         this.custom = custom;
         this.tiles = tiles;
@@ -55,7 +57,10 @@ final class WebServer {
         this.heads = heads;
         this.markers = markers;
         this.pins = pins;
-        this.info = "{\"title\":" + Live.quote(title) + ",\"players\":" + live.showsPlayers() + "}";
+        this.title = title;
+        this.name = name;
+        this.shown = shown;
+        this.others = others;
         this.log = log;
         AtomicInteger n = new AtomicInteger();
         threads = Executors.newFixedThreadPool(8, r -> {
@@ -85,6 +90,21 @@ final class WebServer {
             tile(ex, path.substring(10));
             return;
         }
+        if (path.startsWith("/s/") && isGet(ex)) {
+            pass(ex);
+            return;
+        }
+        if (path.equals("/api/servers") && isGet(ex)) {
+            others.all(self()).whenCompleteAsync((list, e) -> {
+                try (ex) {
+                    if (e == null) json(ex, "{\"title\":" + Live.quote(title) + ",\"servers\":" + list + "}");
+                    else send(ex, 503, null, null);
+                } catch (IOException gone) {
+                    // The viewer left.
+                }
+            }, threads);
+            return;
+        }
         try (ex) {
             if (!isGet(ex)) {
                 send(ex, 405, "text/plain", new byte[0]);
@@ -93,8 +113,10 @@ final class WebServer {
             if (path.equals("/api/worlds")) json(ex, live.worlds());
             else if (path.equals("/api/changes")) changes(ex);
             else if (path.equals("/api/players")) json(ex, live.players());
-            else if (path.equals("/api/info")) json(ex, info);
-            else if (path.startsWith("/api/pins/")) json(ex, pins.json(path.substring(10)));
+            else if (path.equals("/api/self")) json(ex, self());
+            else if (path.equals("/api/pins")) json(ex, pins.json(null, shown));
+            else if (path.equals("/api/markers")) json(ex, markers.all());
+            else if (path.startsWith("/api/pins/")) json(ex, pins.json(path.substring(10), shown));
             else if (path.startsWith("/api/head/")) head(ex, path.substring(10));
             else if (path.startsWith("/api/markers/")) json(ex, markers.of(path.substring(13)));
             else if (path.equals("/api/icon.png")) asset(ex, icon(), "image/png");
@@ -110,6 +132,38 @@ final class WebServer {
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Web request failed: " + ex.getRequestURI(), e);
         }
+    }
+
+    /** This server as the page's list has it: also what another server's page asks for. */
+    private String self() {
+        return "{\"name\":" + Live.quote(name) + ",\"players\":" + live.showsPlayers() + ",\"worlds\":" + live.worlds() + ",\"people\":" + live.players() + "}";
+    }
+
+    /** /s/&lt;server&gt;/api/...: answered by that server. */
+    private void pass(HttpExchange ex) {
+        String path = ex.getRequestURI().getRawPath();
+        int cut = path.indexOf('/', 3);
+        var answer = cut < 0 ? null : others.pass(path.substring(3, cut), path.substring(cut), ex.getRequestURI().getRawQuery(),
+                ex.getRequestHeaders().getFirst("Accept-Encoding"), ex.getRequestHeaders().getFirst("If-None-Match"));
+        if (answer == null) {
+            finish(ex, 404, null, null);
+            return;
+        }
+        answer.whenCompleteAsync((res, e) -> {
+            try (ex) {
+                if (e != null) {
+                    ex.getResponseHeaders().set("Retry-After", "3");
+                    send(ex, 502, null, null);
+                    return;
+                }
+                for (String h : java.util.List.of("Content-Type", "Content-Encoding", "ETag", "Cache-Control", "Retry-After")) {
+                    res.headers().firstValue(h).ifPresent(v -> ex.getResponseHeaders().set(h, v));
+                }
+                send(ex, res.statusCode(), null, res.body());
+            } catch (IOException gone) {
+                // The viewer left.
+            }
+        }, threads);
     }
 
     /** The server's own picture, as in the game's server list; {@code null} if it has none. */
@@ -144,7 +198,7 @@ final class WebServer {
         }
         long now = System.currentTimeMillis();
         StringBuilder out = new StringBuilder("{\"now\":").append(now).append(",\"tiles\":[");
-        if (world != null && since > 0) {
+        if (world != null && since > 0 && !shown.hidden(world)) {
             boolean first = true;
             for (int[] t : tiles.changedSince(world, since)) {
                 if (!first) out.append(',');
@@ -258,7 +312,7 @@ final class WebServer {
         } catch (RuntimeException e) {
             world = null;
         }
-        if (world == null || Math.abs(tx) > MAX_TILE || Math.abs(tz) > MAX_TILE) {
+        if (world == null || shown.hidden(world.getName()) || Math.abs(tx) > MAX_TILE || Math.abs(tz) > MAX_TILE) {
             finish(ex, 404, null, null);
             return;
         }
@@ -302,7 +356,7 @@ final class WebServer {
         } catch (RuntimeException e) {
             list.clear();
         }
-        if (world == null || list.isEmpty()) {
+        if (world == null || shown.hidden(world.getName()) || list.isEmpty()) {
             finish(ex, 404, null, null);
             return;
         }

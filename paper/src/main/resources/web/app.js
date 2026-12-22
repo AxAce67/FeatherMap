@@ -8,7 +8,7 @@ const T = ja ? {
   search: t => `${t} を検索`, hint: '名前か座標（-100 265）でさがせます', goTo: (x, z) => `${x}, ${z} へ移動`, nothing: '見つかりません', clear: '消す',
   players: 'プレイヤー', pins: '目印', areas: '土地', region: '保護範囲', claim: '土地', border: 'ワールドの境界', spawn: 'スポーン地点',
   nobody: '今はだれもいません', noAreas: 'このワールドに土地はありません',
-  layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
+  servers: 'サーバー', down: '停止中', online: n => `${n} 人`, away: n => `${n} につながりません`, layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
   flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', close: '閉じる',
   follow: n => `${n} を追っています`, stop: 'やめる',
   block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', closer: '近づく', whole: '全体を見る', chase: '追いかける', here: 'ここのブロック', size: '広さ', span: '範囲', empty: 'まだ作られていない場所です', player: 'プレイヤー', pin: '目印', unchase: '追うのをやめる', buried: '地中', copied: 'コピーしました',
@@ -19,7 +19,7 @@ const T = ja ? {
   search: t => `Search ${t}`, hint: 'Find by name or coordinates (-100 265)', goTo: (x, z) => `Go to ${x}, ${z}`, nothing: 'Nothing found', clear: 'Clear',
   players: 'Players', pins: 'Markers', areas: 'Areas', region: 'Regions', claim: 'Claims', border: 'World border', spawn: 'Spawn',
   nobody: 'No one is online', noAreas: 'This world has no areas',
-  layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
+  servers: 'Servers', down: 'Not running', online: n => `${n} online`, away: n => `No answer from ${n}`, layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
   flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
   follow: n => `Following ${n}`, stop: 'Stop',
   block: 'Block', copyPos: 'Copy place', copyLink: 'Copy link', closer: 'Closer', whole: 'See all of it', chase: 'Follow', here: 'The block here', size: 'Size', span: 'From and to', empty: 'Nothing has been generated here yet', player: 'Player', pin: 'Marker', unchase: 'Stop following', buried: 'Underground', copied: 'Copied',
@@ -39,7 +39,8 @@ let SKY = [0.875, 0.906, 0.933]; // follows the light or dark page
 const cam = { x: 0, y: 64, z: 0, yaw: 0, pitch: 0.75, dist: 120 };
 const FOV = 50 * Math.PI / 180;
 const MAX_DIST = touch ? 400 : 600;
-let worlds = [], world = null, savedPitch = 0.75;
+let servers = [], server = 'this', base = ''; // all servers; the one shown and where its answers come from
+let worlds = [], world = null, opened = 0, savedPitch = 0.75;
 const layers = (() => { try { return JSON.parse(localStorage.getItem('feathermap'))?.layers ?? {}; } catch { return {}; } })(); // kind -> false when switched off
 
 // Near: full blocks. Beyond, out to the view's edge: the light far view.
@@ -197,7 +198,7 @@ const key = (tx, tz) => tx + ',' + tz;
 worker.onmessage = e => {
   const m = e.data;
   if (m.error) console.error('FeatherMap worker:', m.error);
-  if (m.world !== world || m.type === 'error') return;
+  if (m.world !== opened || m.type === 'error') return;
   if (m.type === 'picked') {
     if (m.hover) { if (m.id === hoverId) hovered(m.hit); } else if (m.id === pickId) picked(m.hit);
     return;
@@ -451,9 +452,9 @@ let changesSince = 0;
 async function pollChanges() {
   if (!document.hidden && world) {
     try {
-      const w = world;
-      const r = await (await fetch(`api/changes?world=${encodeURIComponent(w)}&since=${changesSince}`)).json();
-      if (w === world) {
+      const w = opened;
+      const r = await (await fetch(`${base}api/changes?world=${encodeURIComponent(world)}&since=${changesSince}`)).json();
+      if (w === opened) {
         if (changesSince) {
           for (const [tx, tz] of r.tiles) {
             const t = tiles.get(key(tx, tz));
@@ -561,10 +562,10 @@ function setAreas(list) {
   fillLines(areaLines, walls, tops, feet);
 }
 async function loadAreas() {
-  const w = world;
+  const w = opened;
   try {
-    const list = await (await fetch('api/markers/' + encodeURIComponent(w))).json();
-    if (w === world) gotAreas(list);
+    const list = await (await fetch(`${base}api/markers/${encodeURIComponent(world)}`)).json();
+    if (w === opened) gotAreas(list);
   } catch (e) { /* the server may be restarting */ }
 }
 function drawAreas() {
@@ -855,10 +856,10 @@ function openWorld(w, at) {
   farInflight = 0;
   inflight = 0;
   changesSince = 0;
-  world = w.name;
+  world = w.name; opened++;
   setAreas([]);
   worldOpened();
-  worker.postMessage({ type: 'world', world });
+  worker.postMessage({ type: 'world', world: { id: opened, name: world, base } });
   if (at) Object.assign(cam, at);
   else { cam.x = w.spawn[0] + 0.5; cam.y = w.spawn[1]; cam.z = w.spawn[2] + 0.5; }
   landing = true; landAt = null; stretch = 1;
@@ -917,40 +918,41 @@ function uploadSmaller(img) {
 }
 
 // The block pictures and biome colours, if the server has them; without them the map uses plain colours.
-async function loadTextures() {
+async function loadTextures(from) {
   const get = async url => {
     try {
       const r = await fetch(url);
       return r.ok ? r : null;
     } catch (e) { return null; }
   };
-  const [atlasRes, biomesRes, shapesRes] = await Promise.all([get('api/atlas.json'), get('api/biomes.json'), get('api/blocks.json')]);
+  const [atlasRes, biomesRes, shapesRes] = await Promise.all([get(from + 'api/atlas.json'), get(from + 'api/biomes.json'), get(from + 'api/blocks.json')]);
   const biomes = biomesRes ? await biomesRes.json() : {};
   const shapes = shapesRes ? await shapesRes.json() : null;
-  let atlas = atlasRes ? await atlasRes.json() : null;
+  const atlas = atlasRes ? await atlasRes.json() : null;
+  if (!atlas) return { biomes };
+  const img = new Image();
+  img.src = from + 'api/atlas.png';
+  try { await img.decode(); } catch { return { biomes }; }
+  return { atlas, img, biomes, shapes };
+}
+function useTextures({ atlas, img, biomes, shapes }) {
+  if (atlasTexture) gl.deleteTexture(atlasTexture);
+  atlasFaces = atlasPicture = avg = null; biomeColours = {}; atlasSize = [16, 16];
   atlasTexture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   if (atlas) {
-    const img = new Image();
-    img.src = 'api/atlas.png';
-    try {
-      await img.decode();
-      gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      uploadSmaller(img);
-      // Sharp pixels up close; smaller copies far away so the ground does not shimmer.
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
-      atlasSize = atlas.size; atlasFaces = atlas.blocks; atlasPicture = img; biomeColours = biomes;
-      avg = averages(img);
-    } catch (e) {
-      atlas = null;
-    }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    uploadSmaller(img);
+    // Sharp pixels up close; smaller copies far away so the ground does not shimmer.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
+    atlasSize = atlas.size; atlasFaces = atlas.blocks; atlasPicture = img; biomeColours = biomes;
+    avg = averages(img);
   }
-  worker.postMessage({ type: 'meta', atlas, biomes, shapes: atlas ? shapes : null, avg });
+  worker.postMessage({ type: 'meta', atlas, biomes, shapes, avg });
 }
 
 // ---- start ----

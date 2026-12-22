@@ -31,12 +31,21 @@ function iconButton(id, text, onclick, tag = 'md-icon-button') {
 }
 /** The player's face from the server; left out if the server has none. */
 function face(p) {
-  const img = el('img', 'face'); img.alt = ''; img.src = 'api/head/' + p.uuid + '.png';
+  const img = el('img', 'face'); img.alt = ''; img.src = `${baseOf(p.server)}api/head/${encodeURIComponent(p.uuid)}.png`;
   img.onerror = () => img.replaceWith(Object.assign(icon('person'), { slot: img.slot }));
   return img;
 }
 const middle = a => a.points.reduce((m, [x, z]) => [m[0] + x / a.points.length, m[1] + z / a.points.length], [0, 0]);
-const worldName = w => /^world(_nether|_the_end)?$/.test(w.name) ? T.envs[w.env] ?? w.name : w.name;
+const baseOf = id => id === 'this' ? '' : `s/${id}/`;
+const serverOf = id => servers.find(s => s.id === id);
+const isHere = o => o.server === server && o.world === world;
+/** Where something is, as far as that is not where the page is: "Creative · Nether". */
+function whereabouts(o) { return isHere(o) ? '' : placeName(o, o.server !== server); }
+function placeName(o, withServer) {
+  const s = serverOf(o.server), w = worldName(s?.worlds?.find(w => w.name === o.world) ?? { name: o.world });
+  return !withServer ? w : `${s?.name ?? o.server} · ${w}`;
+}
+const worldName = w => w.label ? w.label : /^world(_nether|_the_end)?$/.test(w.name) ? T.envs[w.env] ?? w.name : w.name;
 
 // ---- moving the camera ----
 /** Glides to a place; far places are jumped to, since the land between would have to load. */
@@ -80,7 +89,7 @@ function glide() {
     const p = players.find(p => p.uuid === following);
     const by = besidePanel(), dx = p ? p.x + by[0] - cam.x : 0, dz = p ? p.z + by[1] - cam.z : 0;
     if (p) landAt = { x: p.x, y: p.y, z: p.z };
-    if (p && p.world === world && Math.hypot(dx, dz) > 0.05) {
+    if (p && isHere(p) && Math.hypot(dx, dz) > 0.05) {
       cam.x += dx * 0.08; cam.z += dz * 0.08;
       moved();
     }
@@ -88,13 +97,34 @@ function glide() {
 }
 for (const type of ['pointerdown', 'wheel']) canvas.addEventListener(type, () => { flight = null; }, { passive: true });
 
-function follow(p) {
-  if (p.world !== world) openWorld(worlds.find(w => w.name === p.world), { x: p.x, y: p.y, z: p.z });
+async function follow(p) {
+  if (!isHere(p) && !await goTo(p.server, p.world, { x: p.x, y: p.y, z: p.z })) return;
   fly(p.x, p.z, Math.min(cam.dist, 80));
-  following = p.uuid;
+  following = p.uuid; lostAt = 0;
   snack();
   draw();
 }
+// ---- another world or server ----
+let going = 0; // the newest wish to go somewhere; older ones still loading are dropped
+/** Opens a world, on another server too; false if that is not possible or something else was chosen meanwhile. */
+async function goTo(id, name, at) {
+  const to = serverOf(id), mine = ++going;
+  if (id !== server || !world) {
+    if (!to?.up || !to.worlds?.length) { snack(T.away(to?.name ?? id)); return false; }
+    const from = baseOf(id), [textures, words] = await Promise.all([loadTextures(from),
+      fetch(`${from}api/names/${ja ? 'ja' : 'en'}.json`).then(r => r.ok ? r.json() : {}).catch(() => ({}))]); // without names ids are shown
+    if (mine !== going) return false;
+    server = id; base = from; names = words;
+    useTextures(textures);
+  }
+  worlds = serverOf(id)?.worlds ?? to.worlds;
+  const w = name === null ? worlds[0] : worlds.find(w => w.name === name);
+  if (!w) return false;
+  openWorld(w, at);
+  showServer();
+  return true;
+}
+let lostAt = 0; // since when a followed player is on none of the servers, as while changing from one to another
 function stopFollowing() {
   if (!following) return;
   following = null;
@@ -210,7 +240,7 @@ const list = rows => el('md-list', '', ...rows);
 const swatch = c => { const i = el('span', 'swatch'); i.style.setProperty('--c', c); return i; };
 const matches = (text, find) => text.toLowerCase().includes(find);
 const playerRows = find => players.filter(p => matches(p.name, find)).map(p => item(face(p), p.name,
-  { below: p.world === world ? '' : worldName(worlds.find(w => w.name === p.world) ?? { name: p.world }), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => choosePlayer(p)));
+  { below: whereabouts(p), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => choosePlayer(p)));
 function pinRows(find) {
   const w = worlds.find(w => w.name === world), all = pins.map(p => ({ ...p, icon: 'location_on' }));
   if (w) all.unshift({ label: T.spawn, x: w.spawn[0], y: w.spawn[1], z: w.spawn[2], icon: 'flag' });
@@ -219,6 +249,31 @@ function pinRows(find) {
 const areaRows = find => allAreas.filter(a => a.label && a.kind !== 'border' && matches(a.label, find)).slice(0, 200).map(a => {
   const [x, z] = middle(a).map(Math.floor);
   return item(swatch(hex(a.rgb)), a.label, { below: T[a.kind] ?? '', end: `${x}, ${z}` }, () => chooseArea(a));
+});
+
+// Markers and areas of every world and server, for the search; asked for when the search is opened.
+let everywhere = [], askedAll = 0;
+async function lookEverywhere() {
+  if (performance.now() - askedAll < 30000 && askedAll) return;
+  askedAll = performance.now();
+  const lists = await Promise.all(servers.filter(s => s.up).map(async s => {
+    try {
+      const [pins, areas] = await Promise.all(['pins', 'markers'].map(async n => (await fetch(`${baseOf(s.id)}api/${n}`)).json()));
+      return [...pins.map(p => ({ ...p, server: s.id })), ...Object.entries(areas).flatMap(([world, l]) => l.filter(a => a.label && a.kind !== 'border').map(a => ({ ...a, server: s.id, world })))];
+    } catch { return []; }
+  }));
+  everywhere = lists.flat();
+  hints();
+}
+const elsewhereRows = find => everywhere.filter(o => !isHere(o) && matches(o.label, find)).slice(0, 30).map(o =>
+  item(o.points ? swatch(hex(o.rgb)) : icon('location_on'), o.label, { below: whereabouts(o) }, async () => {
+    if (!await goTo(o.server, o.world, null)) return;
+    if (o.points) { gotAreas([o]); chooseArea(o); } else choosePin(o); // the rest of the areas follow in a moment
+  }));
+const placeRows = find => servers.flatMap(s => {
+  const rows = servers.length > 1 && s.id !== server && matches(s.name, find) ? [item(icon('dns'), s.name, { below: s.up ? T.online(s.people?.length ?? 0) : T.down }, () => goTo(s.id, null, null))] : [];
+  if (s.up) for (const w of s.worlds) if (!isHere({ server: s.id, world: w.name }) && matches(worldName(w), find)) rows.push(item(icon('public'), worldName(w), { below: servers.length > 1 ? s.name : T.worlds }, () => { show(null); goTo(s.id, w.name, null); }));
+  return rows;
 });
 
 // ---- search ----
@@ -231,7 +286,7 @@ function hints(open = !$('hints').hidden) {
   $('clear').hidden = !typed;
   $('hints').hidden = !open;
   $('search').setAttribute('aria-expanded', String(open));
-  const now = JSON.stringify([open, find, world, players.map(p => p.name), pins, allAreas.length]);
+  const now = JSON.stringify([open, find, opened, players.map(p => [p.name, p.server, p.world]), pins, allAreas.length, everywhere.length, servers.map(s => [s.name, s.up])]);
   if (!open || now === hintsDrawn) { if (!open) hintsDrawn = ''; return; }
   hintsDrawn = now;
   // "x z" or "x y z" is a place to go to.
@@ -241,11 +296,11 @@ function hints(open = !$('hints').hidden) {
     const x = n[0], z = n.at(-1), far = Math.max(Math.abs(x), Math.abs(z)) > 3e7;
     rows = far ? [] : [item(icon('travel_explore'), T.goTo(x, z), {}, () => chooseCoords(x, n.length > 2 ? n[1] : null, z))];
   } else {
-    rows = [...playerRows(find), ...pinRows(find), ...(find ? areaRows(find) : [])].slice(0, find ? 30 : 6);
+    rows = [...playerRows(find), ...pinRows(find), ...(find ? [...areaRows(find), ...elsewhereRows(find), ...placeRows(find)] : [])].slice(0, find ? 30 : 6);
   }
   $('hints').replaceChildren(...(rows.length ? [list(rows)] : [el('p', '', T.nothing)]), ...(text ? [] : [el('p', '', T.hint)]));
 }
-$('search').onfocus = () => { layerBox(false); $('search').select(); hints(true); };
+$('search').onfocus = () => { layerBox(false); $('search').select(); hints(true); lookEverywhere(); };
 $('search').oninput = () => hints(true);
 $('search').onkeydown = e => { if (e.key === 'ArrowDown') { e.preventDefault(); $('hints').querySelector('md-list-item')?.focus(); } };
 $('find').onsubmit = e => { e.preventDefault(); hints(true); $('hints').querySelector('md-list-item')?.click(); };
@@ -275,13 +330,13 @@ let drawn = '';
 function draw(top) {
   for (const c of $('chips').children) {
     c.selected = c.dataset.view === view;
-    c.hidden = c.dataset.view === 'players' ? !info.players : c.dataset.view === 'areas' && !allAreas.some(a => a.label && a.kind !== 'border');
+    c.hidden = c.dataset.view === 'players' ? !servers.some(s => s.players) : c.dataset.view === 'areas' && !allAreas.some(a => a.label && a.kind !== 'border');
   }
   $('panel').hidden = !view;
   document.body.classList.toggle('sheet', !!view);
   hints();
   // Only when something changed, so a list being scrolled or pressed is not replaced under the pointer.
-  const now = view && JSON.stringify([view, world, view === 'players' ? players.map(p => [p.uuid, p.world, Math.floor(p.x), Math.floor(p.z)]) : view === 'pins' ? pins
+  const now = view && JSON.stringify([view, opened, view === 'players' ? players.map(p => [p.uuid, p.server, p.world, Math.floor(p.x), Math.floor(p.z)]) : view === 'pins' ? pins
     : view === 'areas' ? allAreas.map(a => [a.kind, a.label, a.points[0]]) : [spot, chosen, cameFrom, following, chosen?.kind === 'player' && players.find(p => p.uuid === chosen.uuid), allAreas.length, Object.keys(names).length, !!atlasFaces]]);
   if (now === drawn) return;
   drawn = now;
@@ -408,7 +463,7 @@ function card() {
   if (chosen?.kind === 'player') {
     if (!at) return [top(chosen.label, T.player)];
     const p = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
-    parts.push(top(at.name, worldName(worlds.find(w => w.name === at.world) ?? { name: at.world }), face(at)), xyz(p),
+    parts.push(top(at.name, placeName(at, servers.length > 1), face(at)), xyz(p),
       el('div', 'acts', act('content_copy', T.copyPos, () => copy(`${p.x} ${p.y} ${p.z}`)),
         following === at.uuid ? act('close', T.unchase, stopFollowing) : act('center_focus_strong', T.chase, () => follow(at))));
     return parts;
@@ -445,7 +500,7 @@ function inside(a, x, z) {
 /** A link to this view, with the chosen block if there is one. */
 function link() {
   const deg = r => Math.round(r * 180 / Math.PI), at = spot ?? { x: Math.floor(cam.x), z: Math.floor(cam.z) };
-  return `${location.origin}${location.pathname}#${encodeURIComponent(world)}:${at.x},${at.z},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}${spot ? `@${spot.x},${spot.y},${spot.z}` : ''}`;
+  return `${location.origin}${location.pathname}#${server === 'this' ? '' : server + '/'}${encodeURIComponent(world)}:${at.x},${at.z},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}${spot ? `@${spot.x},${spot.y},${spot.z}` : ''}`;
 }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); }
@@ -473,28 +528,54 @@ for (const type of ['pointerup', 'pointercancel']) $('panel').addEventListener(t
 
 // ---- layers: the world, what is on the map, the page's colours ----
 name($('layers'), T.layers); $('layers').children[1].textContent = T.layers;
-$('layers').onclick = () => { if (small.matches) show(null); layerBox($('layerbox').hidden); };
+$('layers').onclick = () => { if (small.matches) show(null); layerBox($('layerbox').hidden || $('layerbox').dataset.of !== 'layers'); };
 function layerBox(open) {
   $('layerbox').hidden = !open;
   $('layers').setAttribute('aria-expanded', String(open));
+  $('servers').setAttribute('aria-expanded', 'false');
   if (!open) return;
+  $('layerbox').dataset.of = 'layers';
   const setting = (id, text, on, change) => {
     const s = name(el('md-switch'), text); s.selected = on;
     s.addEventListener('change', () => { change(s.selected); keep(); });
     return el('label', 'set', icon(id), el('span', '', text), s);
   };
-  const kinds = [['players', 'person', info.players], ['pins', 'location_on', true], ...[['region', 'shield'], ['claim', 'fence'], ['border', 'public']].map(([k, i]) => [k, i, allAreas.some(a => a.kind === k)])];
+  const kinds = [['players', 'person', servers.some(s => s.players)], ['pins', 'location_on', true], ...[['region', 'shield'], ['claim', 'fence'], ['border', 'public']].map(([k, i]) => [k, i, allAreas.some(a => a.kind === k)])];
   $('layerbox').replaceChildren(el('h2', '', T.worlds),
     el('div', 'worlds', ...worlds.map(w => {
       const c = el('canvas'), b = el('button', '', c, worldName(w));
       paintWorld(c, w.env);
       b.type = 'button'; b.setAttribute('aria-pressed', String(w.name === world));
-      b.onclick = () => { if (w.name !== world) { stopFollowing(); openWorld(w, null); } layerBox(!small.matches); };
+      b.onclick = () => { if (w.name !== world) { stopFollowing(); if (view === 'place') show(null); goTo(server, w.name, null); } layerBox(!small.matches); };
       return b;
     })),
     el('h2', '', T.shown),
     ...kinds.filter(k => k[2]).map(([k, i]) => setting(i, T[k], layers[k] !== false, on => { layers[k] = on; setAreas(allAreas); })),
     setting('dark_mode', T.dark, saved.theme === 'dark', on => { saved.theme = on ? 'dark' : 'light'; theme(); }));
+}
+// ---- the servers, when there is more than one ----
+$('servers').prepend(icon('dns'));
+$('servers').onclick = () => { if (small.matches) show(null); serverBox($('layerbox').hidden || $('layerbox').dataset.of !== 'servers'); };
+function showServer() {
+  const s = serverOf(server);
+  $('servers').hidden = servers.length < 2;
+  $('servers').children[1].textContent = s?.name ?? '';
+  name($('servers'), `${T.servers}: ${s?.name ?? ''}`);
+}
+function serverBox(open) {
+  layerBox(false);
+  if (!open) return;
+  $('layerbox').hidden = false; $('layerbox').dataset.of = 'servers';
+  $('servers').setAttribute('aria-expanded', 'true');
+  $('layerbox').replaceChildren(el('h2', '', T.servers), list(servers.map(s => {
+    const img = el('img', 'server'); img.alt = ''; img.src = baseOf(s.id) + 'api/icon.png';
+    img.onerror = () => img.replaceWith(Object.assign(icon('dns'), { slot: 'start' }));
+    const e = item(s.up ? img : icon('dns'), s.name, { below: !s.up ? T.down : s.players ? T.online(s.people.length) : '' },
+      () => { layerBox(false); if (s.id !== server) { stopFollowing(); show(null); goTo(s.id, null, null); } });
+    e.disabled = !s.up;
+    if (s.id === server) e.classList.add('now');
+    return e;
+  })));
 }
 canvas.addEventListener('pointerdown', () => { layerBox(false); if (!$('hints').hidden) endSearch(); });
 
@@ -527,13 +608,13 @@ function hovered(b) { $('under').textContent = b ? `${b.name ? nameOf('blocks', 
 canvas.addEventListener('pointerleave', () => { clearTimeout(hoverTimer); hoverId++; hovered(null); });
 
 // ---- news from the server ----
-function showStatus() { $('status').textContent = offline ? T.lost : inflight ? T.loading(inflight) : ''; }
+function showStatus() { $('status').textContent = offline ? T.lost : serverOf(server)?.up === false ? T.away(serverOf(server).name) : inflight ? T.loading(inflight) : ''; }
 function gotAreas(list) { allAreas = list; setAreas(list); draw(); }
 async function loadPins() {
-  const w = world;
+  const w = opened;
   try {
-    const list = await (await fetch('api/pins/' + encodeURIComponent(w))).json();
-    if (w === world) { pins = list; draw(); redraw(); }
+    const list = await (await fetch(`${base}api/pins/${encodeURIComponent(world)}`)).json();
+    if (w === opened) { pins = list; draw(); redraw(); }
   } catch { /* the server may be restarting */ }
 }
 function worldOpened() {
@@ -546,12 +627,16 @@ setInterval(() => { if (world && !document.hidden) loadPins(); }, 15000);
 async function pollPlayers() {
   if (!document.hidden) {
     try {
-      players = await (await fetch('api/players')).json();
+      await loadServers();
       offline = false;
       const p = following && players.find(p => p.uuid === following);
-      if (following && !p) stopFollowing();
-      if (chosen?.kind === 'player' && !players.some(p => p.uuid === chosen.uuid)) show(null);
-      if (p && p.world !== world) follow(p);
+      // Someone changing servers is on none of them for a moment.
+      if (p || !following && players.some(p => p.uuid === chosen?.uuid)) lostAt = 0;
+      else if (following || chosen?.kind === 'player') {
+        lostAt ||= performance.now();
+        if (performance.now() - lostAt > 10000) { lostAt = 0; stopFollowing(); if (chosen?.kind === 'player') show(null); }
+      }
+      if (p && !isHere(p)) follow(p);
       redraw(); draw();
     } catch { offline = true; }
     showStatus();
@@ -587,9 +672,20 @@ function placeLabels() {
   const pinLabel = (p, on) => () => el('div', 'label pin' + (on ? ' on' : ''), p.label, icon('location_on-fill'));
   if (chosen?.kind === 'pin') put(`chosen:${chosen.label}:${chosen.x}:${chosen.z}`, chosen.x + 0.5, chosen.y + 1, chosen.z + 0.5, pinLabel(chosen, true));
   if (layers.pins !== false) for (const [p] of near(pins.filter(p => chosen?.kind !== 'pin' || p.label !== chosen.label || p.x !== chosen.x || p.z !== chosen.z), p => [p.x, p.z], 50)) put(`pin:${p.label}:${p.x}:${p.z}`, p.x + 0.5, p.y + 1, p.z + 0.5, pinLabel(p));
-  if (layers.players !== false) for (const p of players) if (p.world === world) put(p.uuid, p.x, p.y + 2, p.z, () => el('div', 'label player', p.name, face(p)));
+  if (layers.players !== false) for (const p of players) if (isHere(p)) put(p.uuid, p.x, p.y + 2, p.z, () => el('div', 'label player', p.name, face(p)));
   if (spot && chosen?.kind !== 'pin') put(`block:${spot.x}:${spot.y}:${spot.z}`, spot.x + 0.5, spot.y + 1, spot.z + 0.5, () => el('div', 'label block', `${spot.x}, ${spot.y}, ${spot.z}`));
   for (const [id, e] of labels) if (!seen.has(id)) { e.remove(); labels.delete(id); }
+}
+
+async function loadServers() {
+  const r = await fetch('api/servers');
+  if (!r.ok) throw new Error(r.status);
+  const got = await r.json();
+  info = got; servers = got.servers;
+  players = servers.flatMap(s => (s.people ?? []).map(p => ({ ...p, server: s.id })));
+  const s = serverOf(server);
+  if (world && s?.worlds?.length) worlds = s.worlds;
+  showServer();
 }
 
 async function start() {
@@ -597,25 +693,29 @@ async function start() {
   setupGL();
   theme();
   draw();
-  try { info = await (await fetch('api/info')).json(); } catch { /* the built-in name */ }
-  fetch(`api/names/${ja ? 'ja' : 'en'}.json`).then(r => r.ok ? r.json() : {}).then(n => { names = n; draw(); }).catch(() => { /* ids are shown */ });
+  // Until at least one server has a world to show.
+  while (true) {
+    try { await loadServers(); offline = false; } catch { offline = true; }
+    if (servers.some(s => s.up && s.worlds.length)) break;
+    $('status').textContent = T.lost;
+    await new Promise(r => setTimeout(r, 3000));
+  }
   document.title = info.title;
   $('search').placeholder = T.search(info.title); $('search').setAttribute('aria-label', T.search(info.title));
-  await loadTextures();
-  worlds = await (await fetch('api/worlds')).json();
-  // #world:x,z,dist,yaw,pitch
-  let w = worlds[0], at = null;
-  const m = /^#([^:]+):(-?\d+),(-?\d+),(\d+),(-?\d+),(\d+)(?:@(-?\d+),(-?\d+),(-?\d+))?$/.exec(location.hash);
+  // #world:x,z,dist,yaw,pitch, or #server/world:... for another server's
+  const usable = s => s?.up && s.worlds.length > 0;
+  let s = servers.find(usable), w = s.worlds[0], at = null;
+  const m = /^#(?:([\w-]+)\/)?([^:\/]+):(-?\d+),(-?\d+),(\d+),(-?\d+),(\d+)(?:@(-?\d+),(-?\d+),(-?\d+))?$/.exec(location.hash);
   if (m) {
-    const found = worlds.find(x => x.name === decodeURIComponent(m[1]));
+    const on = serverOf(m[1] ?? 'this'), found = usable(on) && on.worlds.find(x => x.name === decodeURIComponent(m[2]));
     if (found) {
-      w = found;
+      s = on; w = found;
       const r = d => +d * Math.PI / 180;
-      at = { x: +m[2] + 0.5, z: +m[3] + 0.5, y: found.spawn[1], dist: Math.min(MAX_DIST, Math.max(6, +m[4])), yaw: r(m[5]), pitch: clampPitch(r(m[6])) };
-    }
+      at = { x: +m[3] + 0.5, z: +m[4] + 0.5, y: found.spawn[1], dist: Math.min(MAX_DIST, Math.max(6, +m[5])), yaw: r(m[6]), pitch: clampPitch(r(m[7])) };
+    } else if (on && !on.up) snack(T.away(on.name));
   }
-  openWorld(w, at);
-  if (at && m[7] !== undefined) showSpot({ x: +m[7], y: +m[8], z: +m[9] });
+  await goTo(s.id, w.name, at);
+  if (at && m[8] !== undefined) showSpot({ x: +m[8], y: +m[9], z: +m[10] });
   requestAnimationFrame(frame);
   pollPlayers();
   pollChanges();

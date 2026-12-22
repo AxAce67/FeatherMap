@@ -28,12 +28,14 @@ final class Markers {
     record Area(String kind, String label, List<double[]> points, int y0, int y1, int rgb) {}
 
     private final Plugin plugin;
+    private final Shown shown;
     private final boolean border, chunkyBorder, worldGuard, griefPrevention;
     private volatile Map<String, String> json = Map.of();
     private final java.util.Set<String> failed = new java.util.HashSet<>();
 
-    Markers(Plugin plugin, boolean border, boolean chunkyBorder, boolean worldGuard, boolean griefPrevention) {
+    Markers(Plugin plugin, Shown shown, boolean border, boolean chunkyBorder, boolean worldGuard, boolean griefPrevention) {
         this.plugin = plugin;
+        this.shown = shown;
         this.border = border;
         this.chunkyBorder = chunkyBorder;
         this.worldGuard = worldGuard;
@@ -42,7 +44,16 @@ final class Markers {
 
     /** The areas of this world as a JSON array. Any thread. */
     String of(String world) {
-        return json.getOrDefault(world, "[]");
+        return shown.hidden(world) ? "[]" : json.getOrDefault(world, "[]");
+    }
+
+    /** The areas of every world on the map, by the world's name. Any thread. */
+    String all() {
+        StringBuilder b = new StringBuilder("{");
+        json.forEach((world, areas) -> {
+            if (!shown.hidden(world)) b.append(b.length() > 1 ? "," : "").append(Live.quote(world)).append(':').append(areas);
+        });
+        return b.append('}').toString();
     }
 
     /** Main thread. */

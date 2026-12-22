@@ -13,7 +13,7 @@ const SOURCE = 16 * 8 / 9; // height of still water's surface, in sixteenths
 // hardly at all, as in the game. Below 250, so the page uses this rather than the picture's own.
 const waterAlpha = depth => Math.min(248, 185 + depth * 9);
 
-let world = null;
+let world = null;   // { id, name, base }: a new one each time a world is opened, so late answers for another are told apart
 let atlas = null;   // { size, blocks: { name: { f: [6 slots], t: [6 tints] } } } or null: plain colours
 let biomes = {};    // name -> [grass, foliage, water]
 let shapes = null;  // blocks.json: { states, models, tints } or null: boxes only
@@ -28,37 +28,37 @@ onmessage = e => {
   else if (m.type === 'far') {
     const w = world;
     loadFar(w, m.list).catch(err => {
-      postMessage({ type: 'fardone', world: w, list: m.list, error: String(err && err.stack || err) });
+      postMessage({ type: 'fardone', world: w.id, list: m.list, error: String(err && err.stack || err) });
     });
   }
   else if (m.type === 'fardrop') far.delete(key(m.tx, m.tz));
   else if (m.type === 'load') {
     const w = world;
     load(w, m.tx, m.tz).catch(err => {
-      postMessage({ type: 'failed', world: w, tx: m.tx, tz: m.tz, error: String(err && err.stack || err) });
+      postMessage({ type: 'failed', world: w.id, tx: m.tx, tz: m.tz, error: String(err && err.stack || err) });
     });
   }
-  else if (m.type === 'pick') postMessage({ type: 'picked', world, id: m.id, hover: m.hover, hit: pickBlock(m.eye, m.dir, m.max) });
-  else if (m.type === 'at') postMessage({ type: 'found', world, id: m.id, hit: blockIn(m) });
+  else if (m.type === 'pick') postMessage({ type: 'picked', world: world.id, id: m.id, hover: m.hover, hit: pickBlock(m.eye, m.dir, m.max) });
+  else if (m.type === 'at') postMessage({ type: 'found', world: world.id, id: m.id, hit: blockIn(m) });
   else if (m.type === 'drop') { tiles.delete(key(m.tx, m.tz)); pending.delete(key(m.tx, m.tz)); }
 };
 
 async function load(w, tx, tz) {
   let res, buf;
   try {
-    res = await fetch(`api/tile/${encodeURIComponent(w)}/${tx}/${tz}`, { signal: AbortSignal.timeout(35000) });
+    res = await fetch(`${w.base}api/tile/${encodeURIComponent(w.name)}/${tx}/${tz}`, { signal: AbortSignal.timeout(35000) });
     if (res.ok && res.status !== 204) buf = await res.arrayBuffer();
   } catch (err) {
     res = null;
   }
   if (w !== world) return;
   if (!res || (!res.ok && res.status !== 204)) {
-    postMessage({ type: 'failed', world: w, tx, tz, busy: !!res && res.status === 503 });
+    postMessage({ type: 'failed', world: w.id, tx, tz, busy: !!res && res.status === 503 });
     return;
   }
   if (res.status === 204) {
     tiles.delete(key(tx, tz));
-    postMessage({ type: 'empty', world: w, tx, tz });
+    postMessage({ type: 'empty', world: w.id, tx, tz });
     return;
   }
   tiles.set(key(tx, tz), decode(buf));
@@ -84,7 +84,7 @@ function flush() {
     try {
       send(t);
     } catch (err) {
-      postMessage({ type: 'failed', world, tx: t.tx, tz: t.tz, error: String(err && err.stack || err) });
+      postMessage({ type: 'failed', world: world.id, tx: t.tx, tz: t.tz, error: String(err && err.stack || err) });
     }
   }
 }
@@ -98,7 +98,7 @@ async function loadFar(w, list) {
   let buf = null;
   try {
     const q = list.map(([x, z]) => x + ',' + z).join(';');
-    const res = await fetch(`api/far/${encodeURIComponent(w)}?t=${q}`, { signal: AbortSignal.timeout(40000) });
+    const res = await fetch(`${w.base}api/far/${encodeURIComponent(w.name)}?t=${q}`, { signal: AbortSignal.timeout(40000) });
     if (res.ok) buf = await res.arrayBuffer();
   } catch (err) {
     buf = null;
@@ -113,7 +113,7 @@ async function loadFar(w, list) {
       p += 12;
       if (len < 0) continue; // not ready: asked again later
       done.push([tx, tz]);
-      if (len === 0) { postMessage({ type: 'farnone', world: w, tx, tz }); continue; }
+      if (len === 0) { postMessage({ type: 'farnone', world: w.id, tx, tz }); continue; }
       const bytes = await new Response(new Blob([new Uint8Array(buf, p, len)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
       p += len;
       far.set(key(tx, tz), decodeFar(bytes));
@@ -124,9 +124,9 @@ async function loadFar(w, list) {
     const f = far.get(key(tx, tz));
     if (!f) continue;
     const mesh = buildFar(tx, tz, f);
-    postMessage({ type: 'farmesh', world: w, tx, tz, solid: mesh, base: f.base, yLo: f.lo, yHi: f.hi }, [mesh]);
+    postMessage({ type: 'farmesh', world: w.id, tx, tz, solid: mesh, base: f.base, yLo: f.lo, yHi: f.hi }, [mesh]);
   }
-  postMessage({ type: 'fardone', world: w, list, got: done });
+  postMessage({ type: 'fardone', world: w.id, list, got: done });
 }
 
 function decodeFar(buf) {
@@ -804,6 +804,6 @@ function send(t) {
   const top = t.top.slice();
   let lo = Infinity;
   for (let c = 0; c < S * S; c++) if (t.lo[c] > -Infinity) lo = Math.min(lo, t.lo[c]);
-  postMessage({ type: 'mesh', world, tx: t.tx, tz: t.tz, solid: mesh.solid, clear: mesh.clear, top,
+  postMessage({ type: 'mesh', world: world.id, tx: t.tx, tz: t.tz, solid: mesh.solid, clear: mesh.clear, top,
     base: (t.yLo - 2) * 16, yLo: lo === Infinity ? t.yLo : lo, yHi: t.yHi + 1 }, [mesh.solid, mesh.clear, top.buffer]);
 }

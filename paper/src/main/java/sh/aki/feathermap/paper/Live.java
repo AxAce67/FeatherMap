@@ -15,13 +15,15 @@ import org.bukkit.potion.PotionEffectType;
 final class Live {
 
     private volatile String worlds = "[]";
+    private final Shown shown;
     private volatile String players = "[]";
     private final boolean showPlayers;
     private final Heads heads;
     /** On players who chose to stay off the map (/map hide). */
     private final NamespacedKey off;
 
-    Live(Plugin plugin, boolean showPlayers, Heads heads) {
+    Live(Plugin plugin, boolean showPlayers, Heads heads, Shown shown) {
+        this.shown = shown;
         this.off = new NamespacedKey(plugin, "hidden");
         this.showPlayers = showPlayers;
         this.heads = heads;
@@ -49,11 +51,13 @@ final class Live {
     /** Main thread only. */
     void refresh() {
         StringBuilder w = new StringBuilder("[");
-        for (World world : Bukkit.getWorlds()) {
+        for (World world : shown.list()) {
             if (w.length() > 1) w.append(',');
             Location s = world.getSpawnLocation();
-            w.append("{\"name\":").append(quote(world.getName()))
-                    .append(",\"env\":").append(quote(world.getEnvironment().name().toLowerCase(java.util.Locale.ROOT)))
+            String label = shown.name(world.getName());
+            w.append("{\"name\":").append(quote(world.getName()));
+            if (label != null) w.append(",\"label\":").append(quote(label));
+            w.append(",\"env\":").append(quote(world.getEnvironment().name().toLowerCase(java.util.Locale.ROOT)))
                     .append(",\"minY\":").append(world.getMinHeight())
                     .append(",\"maxY\":").append(world.getMaxHeight())
                     .append(",\"spawn\":[").append(s.getBlockX()).append(',').append(s.getBlockY()).append(',')
@@ -64,7 +68,7 @@ final class Live {
         StringBuilder p = new StringBuilder("[");
         if (showPlayers) {
             for (Player player : Bukkit.getOnlinePlayers()) {
-                if (hidden(player)) continue;
+                if (hidden(player) || shown.hidden(player.getWorld().getName())) continue;
                 heads.want(player);
                 if (p.length() > 1) p.append(',');
                 Location l = player.getLocation();

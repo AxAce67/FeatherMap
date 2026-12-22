@@ -7,8 +7,39 @@ web:
   # The address players open, for the link in /map (e.g. https://map.example.com). Empty: the name they joined with,
   # and the port above.
   address: ''
+  # If that address is another server's page which shows this server too (see "servers"): this server's name in its
+  # list there, e.g. creative, so /map opens the right map.
+  server-id: ''
   # Shown at the top of the page.
   title: FeatherMap
+
+# The servers on this page, in this order. Install FeatherMap on each of them; players open only this one, and it
+# passes the others' maps on, so the others need not be reachable from outside. Each entry's key (letters, digits, - _)
+# is used in links. "this" is the server you are on.
+#   name: what the page calls it (empty: its own name). hidden: true takes it off the page.
+servers:
+  this:
+    name: ''
+    hidden: false
+#  creative:
+#    address: http://10.0.0.2:8190
+#    name: Creative
+
+# This server's worlds, in this order; worlds not named here follow. A hidden world is not sent at all, nor are the
+# players, markers and areas in it. '*' stands for every world not named here.
+worlds: {}
+#  world:
+#    name: Survival
+#  world_nether:
+#    hidden: true
+#  '*':
+#    hidden: true
+
+# Where files are kept: a full path, or one starting at the server's folder. Empty: this plugin's folder.
+# Every server needs folders of its own. Tiles are made again in a new folder; markers are copied to it.
+folders:
+  data: ''   # everything: tiles, block pictures, player heads, markers (pins.yml)
+  tiles: ''  # only the tiles, which take the most room; empty: inside "data"
 
 textures:
   # Real block textures. They belong to Mojang, so they are not shipped with this plugin: when true, the plugin

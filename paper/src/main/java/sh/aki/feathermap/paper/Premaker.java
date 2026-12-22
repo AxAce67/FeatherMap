@@ -37,13 +37,15 @@ final class Premaker {
 
     private final Plugin plugin;
     private final Tiles tiles;
+    private final Shown shown;
     private final Deque<Job> plan = new ArrayDeque<>();
     private int inFlight;
     private boolean scanning, paused;
     private long lastScan;
     private int planned;
 
-    Premaker(Plugin plugin, Tiles tiles) {
+    Premaker(Plugin plugin, Tiles tiles, Shown shown) {
+        this.shown = shown;
         this.plugin = plugin;
         this.tiles = tiles;
         Bukkit.getScheduler().runTaskTimer(plugin, this::step, 100, 5);
@@ -96,7 +98,7 @@ final class Premaker {
         scanning = true;
         lastScan = System.currentTimeMillis();
         List<Place> places = new ArrayList<>();
-        for (World w : Bukkit.getWorlds()) {
+        for (World w : shown.list()) {
             // Chunks in memory may not be in the region files yet.
             Set<Long> loaded = new HashSet<>();
             for (Chunk c : w.getLoadedChunks()) loaded.add(Tiles.at(c.getX() >> 1, c.getZ() >> 1));

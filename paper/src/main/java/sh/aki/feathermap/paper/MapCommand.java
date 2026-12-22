@@ -58,10 +58,11 @@ final class MapCommand implements TabExecutor {
             return;
         }
         String url = address;
-        if (player != null) {
+        if (player != null && !plugin.shown().hidden(player.getWorld().getName())) {
             Location l = player.getLocation();
             String world = URLEncoder.encode(l.getWorld().getName(), StandardCharsets.UTF_8).replace("+", "%20");
-            url += "#" + world + ":" + l.getBlockX() + "," + l.getBlockZ() + ",80,0,45";
+            String id = plugin.getConfig().getString("web.server-id", "").strip();
+            url += "#" + (id.matches("[A-Za-z0-9_-]+") ? id + "/" : "") + world + ":" + l.getBlockX() + "," + l.getBlockZ() + ",80,0,45";
         }
         Component link = player == null ? Component.text(url) : Lang.get(sender, "map.link")
                 .clickEvent(ClickEvent.openUrl(url)).hoverEvent(HoverEvent.showText(Component.text(url)));
@@ -148,7 +149,7 @@ final class MapCommand implements TabExecutor {
                 Lang.send(sender, pause ? "admin.paused" : "admin.resumed");
             }
             case "render" -> {
-                List<World> worlds = Bukkit.getWorlds();
+                List<World> worlds = plugin.shown().list();
                 if (args.length > 1) {
                     World w = Bukkit.getWorld(args[1]);
                     if (w == null) {
@@ -175,6 +176,7 @@ final class MapCommand implements TabExecutor {
         if (ahead == null) Lang.send(sender, "admin.ahead-off");
         else if (ahead.paused()) Lang.send(sender, "admin.ahead-paused");
         else Lang.send(sender, "admin.ahead", ahead.left());
+        plugin.others().state().thenAccept(all -> all.forEach((name, up) -> Lang.send(sender, up ? "admin.server-up" : "admin.server-down", name)));
         // Adding up many small files takes a moment, so not on the main thread.
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             double mb = Math.round(tiles.bytesOnDisk() / 1e5) / 10.0;
