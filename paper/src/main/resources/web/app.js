@@ -8,7 +8,7 @@ const T = ja ? {
   search: t => `${t} を検索`, hint: '名前か座標（-100 265）でさがせます', goTo: (x, z) => `${x}, ${z} へ移動`, nothing: '見つかりません', clear: '消す',
   players: 'プレイヤー', pins: '目印', areas: '土地', region: '保護範囲', claim: '土地', border: 'ワールドの境界', spawn: 'スポーン地点',
   nobody: '今はだれもいません', noAreas: 'このワールドに土地はありません',
-  servers: 'サーバー', down: '停止中', online: n => `${n} 人`, away: n => `${n} につながりません`, layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
+  servers: 'サーバー', down: '停止中', online: n => `${n} 人`, away: n => `${n} につながりません`, time: '時間帯', live: 'サーバーの時刻に合わせる', day: '昼', night: '夜', dayNo: n => `${n} 日目`, rain: '雨', layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
   flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', close: '閉じる',
   follow: n => `${n} を追っています`, stop: 'やめる',
   block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', closer: '近づく', whole: '全体を見る', chase: '追いかける', here: 'ここのブロック', size: '広さ', span: '範囲', empty: 'まだ作られていない場所です', player: 'プレイヤー', pin: '目印', unchase: '追うのをやめる', buried: '地中', copied: 'コピーしました',
@@ -19,7 +19,7 @@ const T = ja ? {
   search: t => `Search ${t}`, hint: 'Find by name or coordinates (-100 265)', goTo: (x, z) => `Go to ${x}, ${z}`, nothing: 'Nothing found', clear: 'Clear',
   players: 'Players', pins: 'Markers', areas: 'Areas', region: 'Regions', claim: 'Claims', border: 'World border', spawn: 'Spawn',
   nobody: 'No one is online', noAreas: 'This world has no areas',
-  servers: 'Servers', down: 'Not running', online: n => `${n} online`, away: n => `No answer from ${n}`, layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
+  servers: 'Servers', down: 'Not running', online: n => `${n} online`, away: n => `No answer from ${n}`, time: 'Time of day', live: 'Follow the server', day: 'Day', night: 'Night', dayNo: n => `Day ${n}`, rain: 'rain', layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
   flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
   follow: n => `Following ${n}`, stop: 'Stop',
   block: 'Block', copyPos: 'Copy place', copyLink: 'Copy link', closer: 'Closer', whole: 'See all of it', chase: 'Follow', here: 'The block here', size: 'Size', span: 'From and to', empty: 'Nothing has been generated here yet', player: 'Player', pin: 'Marker', unchase: 'Stop following', buried: 'Underground', copied: 'Copied',
@@ -90,7 +90,7 @@ function setupGL() {
   const vs = `#version 300 es
     in uvec2 aP; in vec4 aCol;
     uniform mat4 uVP; uniform vec3 uOrigin; uniform vec3 uEye; uniform vec2 uFog;
-    out vec4 vCol; out float vFog; out vec2 vUV; flat out float vSlot;
+    out vec4 vCol; out float vFog; out float vGlow; out vec2 vUV; flat out float vSlot;
     void main() {
       uint y = (aP.x >> 20u) | (((aP.y >> 22u) & 15u) << 12u);
       vec3 q = vec3(float(aP.x & 1023u) - 64.0, float(y), float((aP.x >> 10u) & 1023u) - 64.0);
@@ -100,12 +100,13 @@ function setupGL() {
       uint slot = aP.y & 4095u;
       vSlot = slot == 4095u ? 65535.0 : float(slot);
       vUV = vec2(float((aP.y >> 12u) & 31u), float((aP.y >> 17u) & 31u));
+      vGlow = float(aP.y >> 26u) / 60.0;
       vFog = clamp((length(p.xz - uEye.xz) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
     }`;
   const fs = `#version 300 es
     precision highp float; // phones get the picture positions wrong with less (stripes, holes)
-    in vec4 vCol; in float vFog; in vec2 vUV; flat in float vSlot;
-    uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; uniform vec2 uAtlas; out vec4 o;
+    in vec4 vCol; in float vFog; in float vGlow; in vec2 vUV; flat in float vSlot;
+    uniform float uNight; uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; uniform vec2 uAtlas; out vec4 o;
     void main() {
       vec4 c = vCol;
       if (vSlot < 65000.0) {
@@ -124,6 +125,12 @@ function setupGL() {
         c = vec4(t.rgb * vCol.rgb, vCol.a < 0.98 ? vCol.a : a);
       }
       if (c.a < (uCut >= 0.5 ? 0.004 : uCut)) discard;
+      if (uNight > 0.0) {
+        // Moonlight, and the light of torches: weaker with distance as in the game, and warmer the weaker it is.
+        float g = vGlow / (3.0 - 2.0 * vGlow);
+        vec3 lamp = vec3(g, g * ((g * 0.6 + 0.4) * 0.6 + 0.4), g * (g * g * 0.6 + 0.4)) * 1.1;
+        c.rgb *= mix(vec3(1.0), min(vec3(0.29, 0.34, 0.50) + lamp, 1.0), uNight);
+      }
       // The solid pass draws whole: its alpha only says how much of the pixel's edge the shape covers.
       o = vec4(mix(c.rgb, uSky, vFog), uCut >= 0.5 && vCol.a < 0.98 ? 1.0 : c.a);
     }`;
@@ -139,7 +146,7 @@ function setupGL() {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   loc = {};
-  for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky', 'uAtlas', 'uTex', 'uCut']) loc[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky', 'uNight', 'uAtlas', 'uTex', 'uCut']) loc[n] = gl.getUniformLocation(prog, n);
   loc.aP = gl.getAttribLocation(prog, 'aP');
   loc.aCol = gl.getAttribLocation(prog, 'aCol');
   gl.enable(gl.DEPTH_TEST);
@@ -339,6 +346,21 @@ function sight(px, py) {
 }
 
 // ---- drawing ----
+// How much of a night it is, 0 to 1. The game's day has 24000 ticks and starts at six in the morning.
+let night = 0;
+function nightNow() {
+  const w = worlds.find(w => w.name === world);
+  if (w?.env !== 'normal' || layers.time === 'day') return 0;
+  if (layers.time === 'night') return 1;
+  const t = w.time % 24000;
+  return Math.max(0, Math.min(1, t < 18000 ? (t - 11800) / 1800 : (24000 - t) / 1800));
+}
+function dusk() {
+  const to = nightNow();
+  if (night === to) return;
+  night = Math.abs(to - night) < 0.01 || calm.matches ? to : night + (to - night) * 0.12;
+  redraw();
+}
 let needDraw = true, vp = null;
 function redraw() { needDraw = true; }
 
@@ -365,6 +387,7 @@ function frame(now) {
   steer(now);
   glide();
   standOnGround();
+  dusk();
   if (!needDraw) return;
   needDraw = false;
   const r = viewRadius();
@@ -372,12 +395,15 @@ function frame(now) {
   const proj = perspective(FOV, canvas.width / canvas.height, Math.max(0.5, cam.dist * 0.02), r * 1.5 + cam.dist * 2);
   vp = mul(proj, lookAt(eye, [0, 1, 0]));
   gl.viewport(0, 0, canvas.width, canvas.height);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.useProgram(prog);
   gl.uniformMatrix4fv(loc.uVP, false, vp);
   gl.uniform3fv(loc.uEye, eye);
   gl.uniform2f(loc.uFog, r * 0.65, r);
-  gl.uniform3fv(loc.uSky, SKY);
+  const sky = SKY.map((v, i) => v + ([0.045, 0.065, 0.12][i] - v) * night);
+  gl.clearColor(...sky, 1);
+  gl.uniform3fv(loc.uSky, sky);
+  gl.uniform1f(loc.uNight, night);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform2f(loc.uAtlas, atlasSize[0], atlasSize[1]);
   gl.uniform1i(loc.uTex, 0);
   gl.activeTexture(gl.TEXTURE0);

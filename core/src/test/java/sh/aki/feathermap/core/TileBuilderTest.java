@@ -176,7 +176,7 @@ class TileBuilderTest {
     void packedTileReadsBack() throws IOException {
         byte[] packed = new TileBuilder(-64).build(3, -2, new Terrain(flat(50), 62, -100));
         try (var in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(packed)))) {
-            assertArrayEquals(new byte[] {'S', 'K', 'A', '5'}, in.readNBytes(4));
+            assertArrayEquals(new byte[] {'S', 'K', 'A', '6'}, in.readNBytes(4));
             assertEquals(3, in.readInt());
             assertEquals(-2, in.readInt());
             assertEquals(-64, in.readShort());
@@ -194,5 +194,40 @@ class TileBuilderTest {
             assertEquals(0, in.readByte()); // first column: plains
         }
         assertTrue(packed.length < 1000, "flat sea tile should be tiny, was " + packed.length);
+    }
+
+    /** Flat ground with a lamp's light: 3 above the middle, 2 over that; and a tower two blocks east of it. */
+    @Test
+    void lightIsSentBesideAndAboveWhatIsSeen() {
+        int[] ground = flat(70);
+        ground[10 * 32 + 11] = 75;
+        TileSource t = new TileSource() {
+            final TileSource land = new Terrain(ground, -100, -100);
+
+            @Override
+            public Kind kind(int x, int y, int z) {
+                return land.kind(x, y, z);
+            }
+
+            @Override
+            public int top(int x, int z) {
+                return land.top(x, z);
+            }
+
+            @Override
+            public String biome(int x, int y, int z) {
+                return land.biome(x, y, z);
+            }
+
+            @Override
+            public int blockLight(int x, int y, int z) {
+                return x != 10 || z != 10 ? 0 : y == 71 || y == 72 ? 3 : y == 76 ? 2 : y == 77 ? 1 : 0;
+            }
+        };
+        var cols = new TileBuilder(-64).columns(t);
+        // Up to one above the tower beside it, and no farther.
+        assertEquals(List.of(new TileBuilder.Glow(76, 1, 2), new TileBuilder.Glow(72, 2, 3)), cols.get(10 * 32 + 10).glows());
+        assertEquals(List.of(), cols.get(10 * 32 + 9).glows());
+        assertEquals(3, new FarBuilder(-64).samples(t).get(5 * 16 + 5 - 0).light());
     }
 }

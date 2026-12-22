@@ -35,6 +35,8 @@ final class Changes implements Listener {
 
     private void touch(Block b) {
         tiles.touch(b.getWorld(), b.getX(), b.getZ());
+        int light = b.getBlockData().getLightEmission();
+        if (light > 1) tiles.touchLight(b.getWorld(), b.getX(), b.getZ(), light - 1);
     }
 
     private void touch(List<Block> blocks) {
@@ -84,6 +86,8 @@ final class Changes implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void on(BlockFromToEvent e) {
         touch(e.getToBlock());
+        int light = e.getBlock().getBlockData().getLightEmission(); // lava
+        if (light > 1) tiles.touchLight(e.getToBlock().getWorld(), e.getToBlock().getX(), e.getToBlock().getZ(), light - 1);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

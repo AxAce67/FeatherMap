@@ -28,7 +28,7 @@ public final class TileBuilder {
     /** Extra depth for columns on the tile's edge. */
     static final int EDGE_DEPTH = 6;
     /** Bump when the format changes; old tiles on disk are then made again. */
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
     private static final byte[] MAGIC = {'S', 'K', 'A', '0' + VERSION};
 
     private final int minY;
@@ -48,9 +48,12 @@ public final class TileBuilder {
      * One column: its runs, top first, and how far down it was read. Between the runs it is air; below {@code bottom}
      * nothing is known (the browser treats it as solid ground).
      */
-    public record Column(int bottom, List<Run> runs) {
-        static final Column EMPTY = new Column(Integer.MIN_VALUE, List.of());
+    public record Column(int bottom, List<Run> runs, List<Glow> glows) {
+        static final Column EMPTY = new Column(Integer.MIN_VALUE, List.of(), List.of());
     }
+
+    /** The same light (1 to 15) from {@code top} down {@code length} blocks. */
+    public record Glow(int top, int length, int light) {}
 
     private static final int RING = SIZE + 2;
 
@@ -74,11 +77,12 @@ public final class TileBuilder {
                     out.add(Column.EMPTY);
                     continue;
                 }
-                int bottom = floor[i];
+                int bottom = floor[i], high = top[i];
                 boolean unknownSide = false;
                 for (int n : new int[] {i - 1, i + 1, i - RING, i + RING}) {
                     if (floor[n] == Integer.MAX_VALUE) unknownSide = true;
                     else bottom = Math.min(bottom, floor[n]);
+                    high = Math.max(high, top[n]);
                 }
                 if (unknownSide) bottom = Math.min(bottom, floor[i] - EDGE_DEPTH);
                 bottom = Math.max(bottom, minY);
@@ -88,8 +92,25 @@ public final class TileBuilder {
                     if (source.kind(x, y, z) != null && touchesDaylight(source, x, y, z)) lit = y;
                 }
                 List<Run> runs = runs(source, x, z, top[i], bottom, lit);
-                out.add(runs.isEmpty() ? Column.EMPTY : new Column(lit, runs));
+                out.add(runs.isEmpty() ? Column.EMPTY : new Column(lit, runs, glows(source, x, z, high + 1, lit)));
             }
+        }
+        return out;
+    }
+
+    /** The light in this column, as far up as the walls beside it go, since they take their light from here. */
+    private static List<Glow> glows(TileSource source, int x, int z, int top, int bottom) {
+        List<Glow> out = List.of();
+        int current = 0, start = 0;
+        for (int y = top; y >= bottom - 1; y--) {
+            int light = y < bottom ? 0 : source.blockLight(x, y, z);
+            if (light == current) continue;
+            if (current > 0) {
+                if (out.isEmpty()) out = new ArrayList<>(4);
+                out.add(new Glow(start, start - y, current));
+            }
+            current = light;
+            start = y;
         }
         return out;
     }
@@ -187,6 +208,18 @@ public final class TileBuilder {
                     varint(out, r.top() - minY);
                     varint(out, r.length());
                     varint(out, index.get(r.kind()));
+                }
+            }
+            boolean glowing = columns.stream().anyMatch(c -> !c.glows().isEmpty());
+            out.writeByte(glowing ? 1 : 0);
+            if (glowing) {
+                for (Column column : columns) {
+                    varint(out, column.glows().size());
+                    for (Glow g : column.glows()) {
+                        varint(out, g.top() - minY);
+                        varint(out, g.length());
+                        out.writeByte(g.light());
+                    }
                 }
             }
         } catch (IOException e) {

@@ -66,6 +66,7 @@ final class Live {
             w.append(",\"env\":").append(quote(world.getEnvironment().name().toLowerCase(java.util.Locale.ROOT)))
                     .append(",\"minY\":").append(world.getMinHeight())
                     .append(",\"maxY\":").append(world.getMaxHeight())
+                    .append(",\"time\":").append(world.getFullTime()).append(",\"rain\":").append(world.hasStorm())
                     .append(",\"spawn\":[").append(s.getBlockX()).append(',').append(s.getBlockY()).append(',')
                     .append(s.getBlockZ()).append("]}");
         }

@@ -22,7 +22,7 @@ public final class FarBuilder {
     /** Blocks per sample along x and z. */
     public static final int STEP = 2;
     public static final int SAMPLES = TileBuilder.SIZE / STEP;
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
     /** Most leaf thickness sent; trees are rarely thicker, and the far view needs no more. */
     static final int MAX_CANOPY = 6;
     private static final byte[] MAGIC = {'S', 'K', 'F', '0' + VERSION};
@@ -37,7 +37,7 @@ public final class FarBuilder {
      * One sample. {@code ground} is null where nothing was found. {@code water} is the surface y, or
      * {@link Integer#MIN_VALUE} if there is no water over the ground. {@code canopy} is null without leaves.
      */
-    public record Sample(Kind ground, int groundY, String biome, int water, Kind canopy, int canopyY, int canopyThickness) {}
+    public record Sample(Kind ground, int groundY, String biome, int water, Kind canopy, int canopyY, int canopyThickness, int light) {}
 
     /** Every sample, z-major. */
     public List<Sample> samples(TileSource source) {
@@ -46,7 +46,7 @@ public final class FarBuilder {
             for (int sx = 0; sx < SAMPLES; sx++) {
                 Kind ground = null, canopy = null;
                 int groundY = Integer.MIN_VALUE, gx = 0, gz = 0, water = Integer.MIN_VALUE;
-                int canopyY = Integer.MIN_VALUE, thick = 0;
+                int canopyY = Integer.MIN_VALUE, thick = 0, light = 0;
                 for (int i = 0; i < STEP * STEP; i++) {
                     int x = sx * STEP + i % STEP, z = sz * STEP + i / STEP;
                     int surface = Integer.MIN_VALUE;
@@ -74,6 +74,7 @@ public final class FarBuilder {
                             continue;
                         }
                         if (k.wet() && surface == Integer.MIN_VALUE && isWater(source.kind(x, y + 1, z))) surface = y + 1;
+                        light = Math.max(light, source.blockLight(x, Math.max(y, surface) + 1, z));
                         if (y > groundY) {
                             ground = k;
                             groundY = y;
@@ -85,12 +86,12 @@ public final class FarBuilder {
                     }
                 }
                 if (ground == null) {
-                    out.add(new Sample(null, minY, "minecraft:plains", Integer.MIN_VALUE, null, 0, 0));
+                    out.add(new Sample(null, minY, "minecraft:plains", Integer.MIN_VALUE, null, 0, 0, 0));
                     continue;
                 }
                 if (canopyY <= groundY) canopy = null;
                 out.add(new Sample(ground, groundY, source.biome(gx, groundY, gz), water,
-                        canopy, canopy == null ? 0 : canopyY, canopy == null ? 0 : thick));
+                        canopy, canopy == null ? 0 : canopyY, canopy == null ? 0 : thick, light));
             }
         }
         return out;
@@ -162,6 +163,8 @@ public final class FarBuilder {
                     TileBuilder.varint(out, s.canopyThickness());
                 }
             }
+            // Last, so that the many zeros lie together and take no room.
+            for (Sample s : samples) out.writeByte(s.light());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

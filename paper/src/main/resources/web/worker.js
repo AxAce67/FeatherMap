@@ -131,7 +131,7 @@ async function loadFar(w, list) {
 
 function decodeFar(buf) {
   const v = new DataView(buf);
-  let p = 12; // "SKF2", x, z (already known)
+  let p = 12; // "SKF4", x, z (already known)
   const minY = v.getInt16(p); p += 2;
   const varint = () => {
     let r = 0, s = 0, b;
@@ -186,6 +186,7 @@ function decodeFar(buf) {
       f.hi = Math.max(f.hi, top + 1);
     }
   }
+  f.light = new Uint8Array(buf, p, N);
   if (f.lo > f.hi) { f.lo = 0; f.hi = 0; }
   f.base = (f.lo - 8) * 16;
   return f;
@@ -262,6 +263,7 @@ function buildFar(tx, tz, f) {
   for (let sz = 0; sz < FAR; sz++) for (let sx = 0; sx < FAR; sx++) {
     const i = sz * FAR + sx;
     if (f.ground[i] === NONE) continue;
+    m.glow = f.light[i] * 4;
     const X = sx * 32, Z = sz * 32, a = [X, 0, Z], b = [X + 32, 0, Z + 32];
     const wet = f.water[i] !== NONE;
     const H = wet ? f.water[i] : f.ground[i];
@@ -372,7 +374,7 @@ function crosses(eye, dir, lo, hi) {
 
 function decode(buf) {
   const v = new DataView(buf);
-  let p = 4; // "SKA5"
+  let p = 4; // "SKA6"
   const tx = v.getInt32(p); p += 4;
   const tz = v.getInt32(p); p += 4;
   const minY = v.getInt16(p); p += 2;
@@ -428,7 +430,20 @@ function decode(buf) {
       for (let y = col[i]; y > col[i] - col[i + 1]; y--) cells[((y - yLo) * S * S) + c] = col[i + 2] + 1;
     }
   }
-  return { tx, tz, kinds, yLo, yHi, cells, lo, top, biome, colours, biomeNames };
+  // Light of torches and lamps, for the night: one number per cell from lightLo up; null where it is dark everywhere.
+  let light = null, lightLo = 0, lightHi = -1;
+  if (v.getUint8(p++)) {
+    const glows = [];
+    lightLo = Infinity; lightHi = -Infinity;
+    for (let c = 0; c < S * S; c++) for (let n = varint(); n > 0; n--) {
+      const y = varint() + minY, len = varint();
+      glows.push(c, y, len, v.getUint8(p++));
+      lightHi = Math.max(lightHi, y); lightLo = Math.min(lightLo, y - len + 1);
+    }
+    light = new Uint8Array(S * S * (lightHi - lightLo + 1));
+    for (let i = 0; i < glows.length; i += 4) for (let y = glows[i + 1], n = glows[i + 2]; n > 0; n--, y--) light[(y - lightLo) * S * S + glows[i]] = glows[i + 3];
+  }
+  return { tx, tz, kinds, yLo, yHi, cells, lo, top, biome, colours, biomeNames, light, lightLo, lightHi };
 }
 
 function kindOf(name, state, r, g, b, shape, height, full, wet) {
@@ -513,6 +528,34 @@ function kindAt(t, x, y, z) {
   return tiles.get(key(t.tx + Math.floor(x / S), t.tz + Math.floor(z / S))).kinds[k - 1];
 }
 
+// Light of torches and lamps in a cell, 0 to 15.
+function glow(t, x, y, z) {
+  if (x < 0 || x >= S || z < 0 || z >= S) {
+    t = tiles.get(key(t.tx + Math.floor(x / S), t.tz + Math.floor(z / S)));
+    x = ((x % S) + S) % S; z = ((z % S) + S) % S;
+  }
+  return !t || !t.light || y > t.lightHi || y < t.lightLo ? 0 : t.light[(y - t.lightLo) * S * S + z * S + x];
+}
+/** Whether any light can fall on this tile's faces; most tiles have none, and then none of the below is worked out. */
+function anyGlow(t) {
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (tiles.get(key(t.tx + dx, t.tz + dz))?.light) return true;
+  return false;
+}
+/**
+ * Light on a corner of a face, 0 to 60: the middle of the open cells that meet there in front of the face, so light
+ * fades smoothly over the ground. The corner is in sixteenths of a block within the tile.
+ */
+function glowOn(t, side, px, py, pz) {
+  const d = DIRS[side], p = [px, py, pz], at = p.map((v, i) => d[i] ? [Math.floor((v + d[i]) / 16)] : [...new Set([Math.floor((v - 1) / 16), Math.floor((v + 1) / 16)])]);
+  let sum = 0, n = 0;
+  for (const x of at[0]) for (const y of at[1]) for (const z of at[2]) {
+    const g = glow(t, x, y, z);
+    if (!g) { const k = kindAt(t, x, y, z); if (k === UNKNOWN || (k !== null && k.full)) continue; }
+    sum += g; n++;
+  }
+  return n ? Math.round(sum * 4 / n) : 0;
+}
+
 const wet = k => k !== null && k !== UNKNOWN && (k.water || k.wet);
 
 function hides(other, kind) {
@@ -534,16 +577,17 @@ function solidFor(t, x, y, z) {
 
 // Vertex, 12 bytes: three 32-bit words.
 //  0: x + 64 (10 bits), z + 64 (10 bits), low 12 bits of y above the tile's base, all in sixteenths of a block
-//  1: picture number (12 bits, 4095 = none), u (5 bits), v (5 bits) on the picture (0..16), high 4 bits of y
+//  1: picture number (12 bits, 4095 = none), u (5 bits), v (5 bits) on the picture (0..16), high 4 bits of y,
+//     light of torches and lamps (6 bits, 0..60)
 //  2: r, g, b, a
 // Quads only: the page draws them with one shared index list.
 class Mesh {
-  constructor(base) { this.base = base; this.w = new Uint32Array(3 << 12); this.n = 0; }
+  constructor(base) { this.base = base; this.w = new Uint32Array(3 << 12); this.n = 0; this.glow = 0; }
   vertex(x, y, z, slot, u, v, r, g, b, a) {
     if ((this.n + 1) * 3 > this.w.length) { const old = this.w; this.w = new Uint32Array(old.length * 2); this.w.set(old); }
     const yr = Math.round(y) - this.base, o = this.n * 3;
     this.w[o] = (Math.round(x) + 64) | (Math.round(z) + 64) << 10 | (yr & 4095) << 20;
-    this.w[o + 1] = (slot < 0 ? NO_TEXTURE : slot) | Math.round(u) << 12 | Math.round(v) << 17 | (yr >> 12) << 22;
+    this.w[o + 1] = (slot < 0 ? NO_TEXTURE : slot) | Math.round(u) << 12 | Math.round(v) << 17 | (yr >> 12) << 22 | this.glow << 26;
     this.w[o + 2] = r | g << 8 | b << 16 | a << 24;
     this.n++;
   }
@@ -592,7 +636,7 @@ function tintColour(kind, tint, textured, t, c) {
 
 function build(t) {
   const base = (t.yLo - 2) * 16;
-  const solid = new Mesh(base), clear = new Mesh(base);
+  const solid = new Mesh(base), clear = new Mesh(base), lit = anyGlow(t);
 
   // One side of a plain box block; h: height in sixteenths, y0: bottom inside the block.
   const box = (m, side, x, y, z, y0, h, kind, c, alpha, shade, ao) => {
@@ -603,7 +647,9 @@ function build(t) {
     const p = faceCorners(side, a, bb);
     // Turn the split so corner shading does not show a crease.
     const order = ao && ao[0] + ao[2] < ao[1] + ao[3] ? [1, 2, 3, 0] : [0, 1, 2, 3];
+    const own = lit ? glow(t, x, y, z) * 4 : 0; // of a lamp itself
     for (const i of order) {
+      if (lit) m.glow = Math.max(own, glowOn(t, side, ...p[i]));
       const [u, v] = autoUV(side, [p[i][0] - x * 16, p[i][1] - y * 16, p[i][2] - z * 16]);
       const f = shade * (ao ? ao[i] : 1);
       m.vertex(p[i][0], p[i][1], p[i][2], slot, u, v, Math.round(r * f), Math.round(g * f), Math.round(b * f), alpha);
@@ -629,6 +675,8 @@ function build(t) {
         if (!k) continue;
         const kind = t.kinds[k - 1];
         if (kind.hidden) continue;
+        // Shapes smaller than a block, and water, take the light of their own cell, or of the one above.
+        if (lit) solid.glow = clear.glow = Math.max(glow(t, x, y, z), glow(t, x, y + 1, z)) * 4;
         if (kind.water || kind.wet) waterCell(t, clear, x, y, z, c);
         if (kind.water) continue;
         if (kind.parts) { model(t, kind.name.includes('glass') ? clear : solid, x, y, z, kind, c); continue; }

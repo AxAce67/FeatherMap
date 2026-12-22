@@ -106,7 +106,7 @@ md-filter-chip .i { width: 18px; height: 18px; }
 #layerbox .server { width: 40px; height: 40px; border-radius: 8px; image-rendering: pixelated; }
 #layerbox .now { --md-list-item-label-text-color: var(--accent); --md-list-item-label-text-weight: 500; }
 #layerbox { position: absolute; left: 88px; bottom: 28px; width: 320px; max-height: calc(100% - 100px); overflow: auto; background: var(--paper); border-radius: 16px; box-shadow: var(--high); padding: 12px 0 8px; z-index: 4; }
-@media (min-width: 701px) { .many #layers, .many #layerbox { bottom: 76px; } .many #layerbox { max-height: calc(100% - 148px); } #layerbox[data-of="servers"] { left: 12px; } }
+@media (min-width: 701px) { .many #layers, .many #layerbox { bottom: 76px; } .many #layerbox { max-height: calc(100% - 148px); } #layerbox[data-of="servers"] { left: 12px; } #layerbox[data-of="time"] { left: auto; right: 64px; bottom: 184px; width: 300px; } }
 #layerbox h2 { padding: 4px 16px 8px; font-size: 14px; font-weight: 500; }
 .worlds { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px 4px; padding: 0 12px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .worlds button { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--soft); overflow-wrap: anywhere; }
@@ -123,6 +123,8 @@ md-switch { --md-switch-track-width: 44px; --md-switch-track-height: 26px; --md-
 #tools { position: absolute; right: 12px; bottom: 40px; display: grid; gap: 8px; z-index: 2; }
 #tools > * { width: 40px; border-radius: 20px; background: var(--paper); box-shadow: var(--low); overflow: hidden; color: var(--soft); }
 #tools button { position: relative; width: 40px; height: 40px; display: grid; place-items: center; font-weight: 500; }
+#tools #time { height: 48px; border-radius: 12px; align-content: center; gap: 2px; font-size: 12px; line-height: 14px; font-variant-numeric: tabular-nums; }
+#time .i { width: 20px; height: 20px; }
 #tools div button + button { border-top: 1px solid var(--line); }
 #north svg { width: 24px; height: 24px; }
 #north .n { fill: #d93025; }

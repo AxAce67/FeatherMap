@@ -131,7 +131,7 @@ async function goTo(id, name, at) {
   const w = name === null ? worlds[0] : worlds.find(w => w.name === name);
   if (!w) return false;
   openWorld(w, at);
-  showServer();
+  showServer(); showTime();
   return true;
 }
 let lostAt = 0; // since when a followed player is on none of the servers, as while changing from one to another
@@ -186,7 +186,6 @@ function theme() {
   const dark = saved.theme === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   SKY = dark ? [0.075, 0.086, 0.106] : [0.875, 0.906, 0.933];
-  if (gl) gl.clearColor(...SKY, 1);
   redraw();
 }
 
@@ -559,6 +558,7 @@ function layerBox(open) {
   $('layerbox').hidden = !open;
   $('layers').setAttribute('aria-expanded', String(open));
   $('servers').setAttribute('aria-expanded', 'false');
+  $('time').setAttribute('aria-expanded', 'false');
   if (!open) return;
   $('layerbox').dataset.of = 'layers';
   const setting = (id, text, on, change) => {
@@ -589,6 +589,38 @@ function showServer() {
   document.body.classList.toggle('many', servers.length > 1);
   $('servers').children[1].textContent = s?.name ?? '';
   name($('servers'), `${T.servers}: ${s?.name ?? ''}`);
+}
+// ---- the time in the world ----
+$('time').prepend(icon('light_mode-fill'));
+$('time').onclick = () => { if (small.matches) show(null); timeBox($('layerbox').hidden || $('layerbox').dataset.of !== 'time'); };
+let clock = '';
+function showTime() {
+  const w = worlds.find(w => w.name === world);
+  $('time').hidden = w?.env !== 'normal';
+  if ($('time').hidden) return;
+  // To the game's ten minutes, since the map hears of it only every two seconds (two of its minutes).
+  const min = Math.floor((w.time + 6000) % 24000 * 0.06), text = `${Math.floor(min / 60)}:${String(Math.floor(min / 10) * 10 % 60).padStart(2, '0')}`;
+  const now = JSON.stringify([text, w.rain, layers.time, Math.floor(w.time / 24000)]);
+  if (now === clock) return;
+  clock = now;
+  const dark = w.time % 24000 >= 12800 && w.time % 24000 < 23200;
+  $('time').firstElementChild.replaceWith(icon(dark ? 'bedtime-fill' : 'light_mode-fill'));
+  $('time').children[1].textContent = text;
+  name($('time'), `${T.time}: ${text}`);
+  if (!$('layerbox').hidden && $('layerbox').dataset.of === 'time') timeBox(true);
+}
+function timeBox(open) {
+  layerBox(false);
+  if (!open) return;
+  const w = worlds.find(w => w.name === world);
+  $('layerbox').hidden = false; $('layerbox').dataset.of = 'time';
+  $('time').setAttribute('aria-expanded', 'true');
+  $('layerbox').replaceChildren(el('h2', '', [$('time').children[1].textContent, T.dayNo(Math.floor(w.time / 24000) + 1), ...(w.rain ? [T.rain] : [])].join(' · ')),
+    list([['live', 'schedule'], ['day', 'light_mode'], ['night', 'bedtime']].map(([id, picture]) => {
+      const on = (layers.time ?? 'live') === id, e = item(icon(picture), T[id], {}, () => { layers.time = id; keep(); layerBox(false); showTime(); redraw(); });
+      if (on) { e.classList.add('now'); e.append(icon('check', 'end')); }
+      return e;
+    })));
 }
 function serverBox(open) {
   layerBox(false);
@@ -714,7 +746,7 @@ async function loadServers() {
   players = servers.flatMap(s => (s.people ?? []).map(p => ({ ...p, server: s.id })));
   const s = serverOf(server);
   if (world && s?.worlds?.length) worlds = s.worlds;
-  showServer();
+  showServer(); showTime();
 }
 
 async function start() {

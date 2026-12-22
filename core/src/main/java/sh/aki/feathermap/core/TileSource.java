@@ -19,4 +19,9 @@ public interface TileSource {
     default int skyLight(int x, int y, int z) {
         return 0;
     }
+
+    /** Light from torches, lamps and the like at this spot, 0 to 15; shown at night. */
+    default int blockLight(int x, int y, int z) {
+        return 0;
+    }
 }

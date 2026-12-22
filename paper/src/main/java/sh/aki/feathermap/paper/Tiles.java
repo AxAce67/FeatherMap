@@ -147,6 +147,18 @@ final class Tiles {
         copies.remove(world.getName() + "/" + (blockX >> 4) + "/" + (blockZ >> 4));
     }
 
+    /** For a block that gives light, or did: also the tiles its light reaches. Main thread. */
+    void touchLight(World world, int blockX, int blockZ, int reach) {
+        long now = System.currentTimeMillis();
+        for (int tx = blockX - reach >> 5; tx <= blockX + reach >> 5; tx++) {
+            for (int tz = blockZ - reach >> 5; tz <= blockZ + reach >> 5; tz++) mark(world.getName(), tx, tz, now);
+        }
+        // Copies from before hold the old light.
+        for (int cx = blockX - reach >> 4; cx <= blockX + reach >> 4; cx++) {
+            for (int cz = blockZ - reach >> 4; cz <= blockZ + reach >> 4; cz++) copies.remove(world.getName() + "/" + cx + "/" + cz);
+        }
+    }
+
     private void mark(String world, int tx, int tz, long now) {
         String k = key(world, tx, tz);
         stale.add(k);
@@ -184,7 +196,7 @@ final class Tiles {
             CompletableFuture<Stored> f = copyChunks(world, tx, tz, true).thenApplyAsync(snaps -> {
                 if (snaps == null) return null;
                 long start = System.nanoTime();
-                Source source = new Source(snaps, world.getMinHeight(), world.getMaxHeight(), world.hasCeiling());
+                Source source = new Source(snaps, world);
                 byte[] bytes = new TileBuilder(world.getMinHeight()).build(tx, tz, source);
                 // The far view comes almost free from the same copies.
                 staleFar.remove(k);
@@ -242,7 +254,7 @@ final class Tiles {
             staleFar.remove(k);
             CompletableFuture<Stored> f = copyChunks(world, tx, tz, false).thenApplyAsync(snaps -> {
                 if (snaps == null) return null;
-                Source source = new Source(snaps, world.getMinHeight(), world.getMaxHeight(), world.hasCeiling());
+                Source source = new Source(snaps, world);
                 return write(file, new FarBuilder(world.getMinHeight()).build(tx, tz, source));
             }, workers);
             f.whenComplete((s, e) -> {
@@ -427,13 +439,16 @@ final class Tiles {
         private final ChunkSnapshot[] snaps;
         private final int minY, maxY;
         private final boolean ceiling;
+        /** Only worlds with a sky have nights; the others need no light. */
+        private final boolean night;
         private boolean unlit;
 
-        Source(ChunkSnapshot[] snaps, int minY, int maxY, boolean ceiling) {
+        Source(ChunkSnapshot[] snaps, World world) {
             this.snaps = snaps;
-            this.minY = minY;
-            this.maxY = maxY;
-            this.ceiling = ceiling;
+            this.minY = world.getMinHeight();
+            this.maxY = world.getMaxHeight();
+            this.ceiling = world.hasCeiling();
+            this.night = world.hasSkyLight();
         }
 
         private ChunkSnapshot at(int x, int z) {
@@ -459,6 +474,12 @@ final class Tiles {
             if (s == null || y < minY) return 0;
             if (y >= maxY) return 15;
             return s.getBlockSkyLight(x & 15, y, z & 15);
+        }
+
+        @Override
+        public int blockLight(int x, int y, int z) {
+            ChunkSnapshot s = night ? at(x, z) : null;
+            return s == null || y < minY || y >= maxY ? 0 : s.getBlockEmittedLight(x & 15, y, z & 15);
         }
 
         @Override
