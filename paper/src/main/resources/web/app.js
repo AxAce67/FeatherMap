@@ -1,23 +1,29 @@
-// The map itself: camera, controls, tile loading and drawing with WebGL 2. Shapes are built in worker.js; the panel,
-// buttons and names on the map are in ui.js.
+// The map itself: camera, controls, tile loading and drawing with WebGL 2. Shapes are built in worker.js; the search,
+// the panel, the buttons and the names on the map are in ui.js.
 'use strict';
 
 const S = 32;
 const ja = (navigator.language || '').startsWith('ja');
 const T = ja ? {
-  world: 'ワールド', search: 'プレイヤーや場所をさがす', players: 'プレイヤー', places: '場所', view: '表示', pins: '目印', spawn: 'スポーン地点',
-  region: '保護範囲', claim: '土地', border: 'ワールドの境界', nobody: '今はだれもいません', none: '見つかりません', layers: '地図に出すもの',
-  theme: '画面の色', auto: '自動', dark: '暗い', light: '明るい', flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする',
-  zoomIn: '拡大', zoomOut: '縮小', openPanel: 'サイドバーを開く', closePanel: 'サイドバーを閉じる', follow: n => `${n} を追っています`, stop: 'やめる',
-  block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', copied: 'コピーしました', close: '閉じる', go: '移動',
+  search: t => `${t} を検索`, hint: '名前か座標（-100 265）でさがせます', goTo: (x, z) => `${x}, ${z} へ移動`, nothing: '見つかりません', clear: '消す',
+  players: 'プレイヤー', pins: '目印', areas: '土地', region: '保護範囲', claim: '土地', border: 'ワールドの境界', spawn: 'スポーン地点',
+  nobody: '今はだれもいません', noAreas: 'このワールドに土地はありません',
+  layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
+  flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', close: '閉じる',
+  follow: n => `${n} を追っています`, stop: 'やめる',
+  block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', closer: '近づく', copied: 'コピーしました',
+  biome: 'バイオーム', chunk: 'チャンク', inNether: 'ネザーでの座標', inWorld: '地上での座標', blocks: n => `${n} ブロック`,
   envs: { normal: 'オーバーワールド', nether: 'ネザー', the_end: 'エンド' }, loading: n => `読み込み中 ${n}`,
   nogl: 'このブラウザでは 3D の表示が使えません。', lost: 'サーバーにつながりません',
 } : {
-  world: 'World', search: 'Find a player or place', players: 'Players', places: 'Places', view: 'View', pins: 'Markers', spawn: 'Spawn',
-  region: 'Regions', claim: 'Claims', border: 'World border', nobody: 'No one is online', none: 'Nothing found', layers: 'On the map',
-  theme: 'Colours of the page', auto: 'Auto', dark: 'Dark', light: 'Light', flat: 'From above', tilt: 'At an angle', north: 'Turn north up',
-  zoomIn: 'Zoom in', zoomOut: 'Zoom out', openPanel: 'Open the sidebar', closePanel: 'Close the sidebar', follow: n => `Following ${n}`, stop: 'Stop',
-  block: 'Block', copyPos: 'Copy coordinates', copyLink: 'Copy link', copied: 'Copied', close: 'Close', go: 'Go',
+  search: t => `Search ${t}`, hint: 'Find by name or coordinates (-100 265)', goTo: (x, z) => `Go to ${x}, ${z}`, nothing: 'Nothing found', clear: 'Clear',
+  players: 'Players', pins: 'Markers', areas: 'Areas', region: 'Regions', claim: 'Claims', border: 'World border', spawn: 'Spawn',
+  nobody: 'No one is online', noAreas: 'This world has no areas',
+  layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
+  flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
+  follow: n => `Following ${n}`, stop: 'Stop',
+  block: 'Block', copyPos: 'Copy place', copyLink: 'Copy link', closer: 'Closer', copied: 'Copied',
+  biome: 'Biome', chunk: 'Chunk', inNether: 'In the Nether', inWorld: 'In the Overworld', blocks: n => `${n} blocks`,
   envs: { normal: 'Overworld', nether: 'Nether', the_end: 'The End' }, loading: n => `Loading ${n}`,
   nogl: 'This browser cannot show the 3D map (WebGL 2 is needed).', lost: 'No answer from the server',
 };
@@ -192,7 +198,7 @@ worker.onmessage = e => {
   if (m.error) console.error('FeatherMap worker:', m.error);
   if (m.world !== world || m.type === 'error') return;
   if (m.type === 'picked') {
-    if (m.id === pickId) picked(m.hit);
+    if (m.hover) { if (m.id === hoverId) hovered(m.hit); } else if (m.id === pickId) picked(m.hit);
     return;
   }
   if (m.type === 'fardone') {
@@ -313,14 +319,14 @@ function groundAt(x, z) {
 }
 
 // Asks the worker, which holds the blocks, for the one under this point of the map; the answer goes to picked().
-let pickId = 0;
-function pick(px, py) {
+let pickId = 0, hoverId = 0;
+function pick(px, py, hover) {
   const eye = eyeOffset(), n = Math.hypot(...eye), f = eye.map(v => -v / n);
   const right = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
   const up = [-right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1]];
   const h = Math.tan(FOV / 2), sx = (px / canvas.clientWidth * 2 - 1) * h * canvas.clientWidth / canvas.clientHeight, sy = (1 - py / canvas.clientHeight * 2) * h;
   const d = f.map((v, i) => v + right[i] * sx + up[i] * sy), len = Math.hypot(...d);
-  worker.postMessage({ type: 'pick', id: ++pickId, eye: [cam.x + eye[0], cam.y + eye[1], cam.z + eye[2]], dir: d.map(v => v / len), max: cam.dist + viewRadius() * 1.5 });
+  worker.postMessage({ type: 'pick', id: hover ? ++hoverId : ++pickId, hover, eye: [cam.x + eye[0], cam.y + eye[1], cam.z + eye[2]], dir: d.map(v => v / len), max: cam.dist + viewRadius() * 1.5 });
 }
 
 // ---- drawing ----
@@ -411,7 +417,7 @@ function frame(now) {
     for (const f of farTiles.values()) bytes += f.solid ? f.solid.bytes : 0;
     $('debug').textContent = `${Math.round(1000 / avg)} fps · ${ready.length} + ${farDrawn} far tiles · ${(tris / 1e6).toFixed(2)}M tris · ${Math.round(bytes / 1e6)} MB`;
   }
-  showCoords();
+  showScale();
 }
 
 // False when the tile's box is wholly outside one edge of the view, so it need not be drawn.
@@ -595,7 +601,7 @@ canvas.addEventListener('pointerup', e => {
 canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); gesture = null; });
 canvas.addEventListener('pointermove', e => {
   const p = pointers.get(e.pointerId);
-  if (!p) return;
+  if (!p) { if (e.pointerType === 'mouse') hover(e.offsetX, e.offsetY); return; }
   if (press) {
     if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return; // a click may shake a little
     press = null;
@@ -666,14 +672,13 @@ function openWorld(w, at) {
   setAreas([]);
   worldOpened();
   worker.postMessage({ type: 'world', world });
-  $('world').value = world;
   if (at) Object.assign(cam, at);
   else { cam.x = w.spawn[0] + 0.5; cam.y = w.spawn[1]; cam.z = w.spawn[2] + 0.5; }
   moved();
 }
 
 // ---- block pictures ----
-let atlasTexture = null, atlasSize = [16, 16], avg = null;
+let atlasTexture = null, atlasFaces = null, atlasPicture = null, biomeColours = {}, atlasSize = [16, 16], avg = null;
 
 // One colour per picture (the average of its seen pixels), for the far view.
 function averages(img) {
@@ -751,7 +756,7 @@ async function loadTextures() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
-      atlasSize = atlas.size;
+      atlasSize = atlas.size; atlasFaces = atlas.blocks; atlasPicture = img; biomeColours = biomes;
       avg = averages(img);
     } catch (e) {
       atlas = null;

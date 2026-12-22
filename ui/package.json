@@ -1,0 +1,10 @@
+{
+  "name": "feathermap-ui",
+  "private": true,
+  "description": "Google's Material components and icons for the map page. Built into one file by build.sh; not needed to build the plugin.",
+  "type": "module",
+  "dependencies": {
+    "@material-symbols/svg-400": "0.51.0",
+    "@material/web": "2.5.0"
+  }
+}

@@ -28,6 +28,8 @@ final class WebServer {
             "/app.js", "app.js",
             "/ui.js", "ui.js",
             "/worker.js", "worker.js",
+            "/material.js", "material.js",
+            "/LICENSES.txt", "LICENSES.txt",
             "/style.css", "style.css");
     /** Far enough for any world border (30 million blocks). */
     private static final int MAX_TILE = 30_000_000 / 32 + 1;
@@ -95,6 +97,7 @@ final class WebServer {
             else if (path.startsWith("/api/pins/")) json(ex, pins.json(path.substring(10)));
             else if (path.startsWith("/api/head/")) head(ex, path.substring(10));
             else if (path.startsWith("/api/markers/")) json(ex, markers.of(path.substring(13)));
+            else if (path.equals("/api/icon.png")) asset(ex, icon(), "image/png");
             else if (path.equals("/api/atlas.png")) asset(ex, Assets.Files3::atlasPng, "image/png");
             else if (path.equals("/api/atlas.json")) asset(ex, Assets.Files3::atlasJson, "application/json");
             else if (path.equals("/api/biomes.json")) asset(ex, Assets.Files3::biomesJson, "application/json");
@@ -107,6 +110,12 @@ final class WebServer {
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Web request failed: " + ex.getRequestURI(), e);
         }
+    }
+
+    /** The server's own picture, as in the game's server list; {@code null} if it has none. */
+    private static java.nio.file.Path icon() {
+        java.nio.file.Path icon = java.nio.file.Path.of("server-icon.png");
+        return Files.isRegularFile(icon) ? icon : null;
     }
 
     private static boolean isGet(HttpExchange ex) {
@@ -159,8 +168,17 @@ final class WebServer {
             if (in == null) throw new IOException("missing " + name);
             body = in.readAllBytes();
         }
-        String type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "text/html";
+        String type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : name.endsWith(".txt") ? "text/plain" : "text/html";
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
+        String enc = ex.getRequestHeaders().getFirst("Accept-Encoding");
+        if (enc != null && enc.contains("gzip")) {
+            java.io.ByteArrayOutputStream small = new java.io.ByteArrayOutputStream();
+            try (OutputStream out = new java.util.zip.GZIPOutputStream(small)) {
+                out.write(body);
+            }
+            ex.getResponseHeaders().set("Content-Encoding", "gzip");
+            body = small.toByteArray();
+        }
         send(ex, 200, type + "; charset=utf-8", body);
     }
 

@@ -1,24 +1,40 @@
-// Everything around the map: the sidebar, the buttons, the clicked block, and the names shown on the map.
+// Everything over the map, laid out like Google Maps: search, the panel under it, layers, buttons, and the names on
+// the map. Buttons, chips, lists and switches are Google's Material Web, packed with its icons in material.js.
 'use strict';
 
 // Kept in this browser; without storage (private windows) everything still works, just not remembered.
 const saved = (() => { try { return JSON.parse(localStorage.getItem('feathermap')) ?? {}; } catch { return {}; } })();
 const keep = () => { try { localStorage.setItem('feathermap', JSON.stringify(saved)); } catch { /* not remembered */ } };
 saved.layers = layers;
-const small = matchMedia('(max-width: 600px)');
+const small = matchMedia('(max-width: 700px)');
 
 let players = [], pins = [], allAreas = [], info = { title: 'FeatherMap', players: true };
-let following = null, spot = null, flight = null, offline = false, tab = saved.tab ?? 'players';
+let following = null, spot = null, flight = null, offline = false;
+let view = null; // what the panel shows: 'players', 'pins', 'areas', 'block', or null when it is closed
 
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
 const hex = rgb => '#' + rgb.toString(16).padStart(6, '0');
+function icon(name, slot) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  s.setAttribute('viewBox', '0 -960 960 960'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', ICONS[name]); s.append(p);
+  if (slot) s.slot = slot;
+  return s;
+}
+const name = (e, text) => { e.title = text; e.setAttribute('aria-label', text); return e; };
+function iconButton(id, text, onclick, tag = 'md-icon-button') {
+  const b = name(el(tag, '', icon(id)), text);
+  b.onclick = onclick;
+  return b;
+}
 /** The player's face from the server; left out if the server has none. */
 function face(p) {
   const img = el('img', 'face'); img.alt = ''; img.src = 'api/head/' + p.uuid + '.png';
-  img.onerror = () => img.remove();
+  img.onerror = () => img.replaceWith(Object.assign(icon('person'), { slot: img.slot }));
   return img;
 }
 const middle = a => a.points.reduce((m, [x, z]) => [m[0] + x / a.points.length, m[1] + z / a.points.length], [0, 0]);
+const worldName = w => /^world(_nether|_the_end)?$/.test(w.name) ? T.envs[w.env] ?? w.name : w.name;
 
 // ---- moving the camera ----
 /** Glides to a place; far places are jumped to, since the land between would have to load. */
@@ -26,7 +42,7 @@ function fly(x, z, dist = cam.dist) {
   stopFollowing();
   if (Math.hypot(x - cam.x, z - cam.z) > 400) { Object.assign(cam, { x, z, dist }); moved(); }
   else flight = { from: { x: cam.x, z: cam.z, dist: cam.dist, yaw: cam.yaw, pitch: cam.pitch }, to: { x, z, dist, yaw: cam.yaw, pitch: cam.pitch }, start: performance.now() };
-  if (small.matches) fold(true);
+  if (small.matches && view !== 'block') show(null);
   redraw();
 }
 function turn(yaw, pitch) {
@@ -55,25 +71,34 @@ function follow(p) {
   if (p.world !== world) openWorld(worlds.find(w => w.name === p.world), { x: p.x, y: p.y, z: p.z });
   fly(p.x, p.z, Math.min(cam.dist, 80));
   following = p.uuid;
-  $('chip').firstElementChild.textContent = T.follow(p.name);
-  $('chip').hidden = false;
-  drawList();
+  snack();
+  draw();
 }
 function stopFollowing() {
   if (!following) return;
-  following = null; $('chip').hidden = true;
-  drawList();
+  following = null;
+  snack(); draw();
 }
-$('chip').lastElementChild.textContent = T.stop;
-$('chip').lastElementChild.onclick = stopFollowing;
 
-// ---- buttons ----
+// ---- the message at the bottom: a short word, or who is being followed ----
+let snackTimer = 0;
+function snack(text) {
+  clearTimeout(snackTimer);
+  const who = following && players.find(p => p.uuid === following);
+  const [words, button] = $('snack').children;
+  words.textContent = text ?? (who ? T.follow(who.name) : '');
+  button.textContent = T.stop; button.hidden = !!text || !who;
+  $('snack').hidden = !words.textContent;
+  if (text) snackTimer = setTimeout(snack, 2000);
+}
+$('snack').lastElementChild.onclick = stopFollowing;
+
+// ---- turning, zooming, scale ----
 const isFlat = () => cam.pitch > Math.PI / 2 - 0.01;
 function showView() {
   $('north').firstElementChild.style.transform = `rotate(${cam.yaw}rad)`;
-  const flat = isFlat();
-  $('flat').textContent = flat ? '3D' : '2D';
-  $('flat').title = flat ? T.tilt : T.flat;
+  const flat = isFlat(), text = flat ? '3D' : '2D';
+  if ($('flat').firstElementChild.textContent !== text) { $('flat').firstElementChild.textContent = text; name($('flat'), flat ? T.tilt : T.flat); }
 }
 $('north').onclick = () => turn(0, cam.pitch);
 $('flat').onclick = () => {
@@ -83,204 +108,327 @@ $('flat').onclick = () => {
 const zoomBy = f => { flight = { from: { dist: cam.dist }, to: { dist: Math.min(MAX_DIST, Math.max(6, cam.dist * f)) }, start: performance.now() }; redraw(); };
 $('in').onclick = () => zoomBy(0.6);
 $('out').onclick = () => zoomBy(1 / 0.6);
-for (const [id, text] of [['north', T.north], ['in', T.zoomIn], ['out', T.zoomOut], ['spotclose', T.close], ['shut', T.closePanel], ['menu', T.openPanel]]) { $(id).title = text; $(id).setAttribute('aria-label', text); }
+$('in').prepend(icon('add')); $('out').prepend(icon('remove'));
+name($('north'), T.north); name($('in'), T.zoomIn); name($('out'), T.zoomOut);
+
+/** The bar stands for a round number of blocks, at the middle of the view. */
+let scaled = 0;
+function showScale() {
+  const per = 2 * cam.dist * Math.tan(FOV / 2) / canvas.clientHeight;
+  if (per === scaled) return;
+  scaled = per;
+  const most = per * 100, ten = 10 ** Math.floor(Math.log10(most)), n = [5, 2, 1].map(k => k * ten).find(v => v <= most);
+  $('scale').firstElementChild.textContent = T.blocks(n);
+  $('scale').lastElementChild.style.width = Math.round(n / per) + 'px';
+}
 
 function theme() {
-  const dark = saved.theme ? saved.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = saved.theme === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   SKY = dark ? [0.075, 0.086, 0.106] : [0.875, 0.906, 0.933];
   if (gl) gl.clearColor(...SKY, 1);
   redraw();
 }
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme);
 
-/** Hides the sidebar; on phones only its tabs stay, at the bottom. */
-function fold(closed) {
-  document.body.classList.toggle('closed', closed);
-  showTabs();
-  redraw();
+// ---- pictures made of the game's textures ----
+/** One side of a block, 16 by 16, in its biome's colours; null without the game's pictures. */
+function tile(block, side, biome, shade = 255) {
+  const tex = atlasFaces?.[block], slot = tex ? tex.f[side] : -1;
+  if (slot < 0) return null;
+  const c = el('canvas'), g = c.getContext('2d'), cols = atlasSize[0] / 16, t = tex.t[side];
+  c.width = c.height = 16;
+  const paint = () => g.drawImage(atlasPicture, slot % cols * 16, Math.floor(slot / cols) * 16, 16, 16, 0, 0, 16, 16);
+  paint();
+  g.globalCompositeOperation = 'multiply';
+  const rgb = t >= 16 ? t & 0xffffff : t ? (biomeColours[biome] ?? biomeColours['minecraft:plains'])?.[t - 1] : undefined;
+  if (rgb !== undefined) { g.fillStyle = hex(rgb); g.fillRect(0, 0, 16, 16); }
+  g.fillStyle = `rgb(${shade} ${shade} ${shade})`; g.fillRect(0, 0, 16, 16);
+  g.globalCompositeOperation = 'destination-in'; paint();
+  return c;
 }
-$('shut').onclick = () => { fold(true); if (!small.matches) { saved.closed = true; keep(); } };
-$('menu').onclick = () => { fold(false); saved.closed = false; keep(); };
-
-// ---- coordinates ----
-/** The middle of the view, unless someone is typing there. */
-function showCoords() {
-  if (!$('coords').contains(document.activeElement)) { $('cx').value = Math.floor(cam.x); $('cz').value = Math.floor(cam.z); }
+/** A block as a cube seen from a corner, or one flat picture for plants and the like. */
+function blockPicture(b) {
+  if (!atlasFaces?.[b.name]) return null;
+  const c = el('canvas'), g = c.getContext('2d');
+  c.width = c.height = 128;
+  g.imageSmoothingEnabled = false;
+  const side = (i, shade, ...m) => { const p = tile(b.name, i, b.biome, shade); if (p) { g.setTransform(...m); g.drawImage(p, 0, 0); } };
+  if (b.cube ?? atlasFaces[b.name].f[0] >= 0) {
+    const w = 56 / 16, h = 28 / 16, tall = 66 / 16;
+    side(0, 255, w, h, -w, h, 64, 3);
+    side(3, 205, w, h, 0, tall, 8, 31);
+    side(4, 155, w, -h, 0, tall, 64, 59);
+  } else side(2, 255, 8, 0, 0, 8, 0, 0);
+  return c;
 }
-for (const id of ['cx', 'cz']) {
-  $(id).onfocus = e => e.target.select();
-  $(id).oninput = e => e.target.classList.remove('wrong');
-  $(id).onblur = () => setTimeout(() => { $(id).classList.remove('wrong'); showCoords(); }, 200); // not before the Go button had its click
-  // "x z" or "x y z" pasted into either box fills both.
-  $(id).onpaste = e => {
-    const n = e.clipboardData.getData('text').match(/-?\d+(\.\d+)?/g) ?? [];
-    if (n.length < 2) return;
-    e.preventDefault();
-    $('cx').value = Math.floor(n[0]); $('cz').value = Math.floor(n[n.length > 2 ? 2 : 1]);
-  };
-}
-$('coords').onsubmit = e => {
-  e.preventDefault();
-  const [x, z] = ['cx', 'cz'].map(id => Number($(id).value.trim() || NaN));
-  for (const [id, v] of [['cx', x], ['cz', z]]) $(id).classList.toggle('wrong', !(Math.abs(v) <= 3e7));
-  if (!(Math.abs(x) <= 3e7 && Math.abs(z) <= 3e7)) return;
-  document.activeElement.blur();
-  fly(Math.floor(x) + 0.5, Math.floor(z) + 0.5);
+/** A small piece of a world, for the layers button and the choice of worlds. */
+const LOOKS = {
+  normal: ['#7cb04f', 'ggggggsswggssswwgsswwwwwsswwwwww', { g: 'grass_block', s: 'sand', w: 'water' }],
+  nether: ['#6b2a2a', 'nnnnnnllnnnnnlllcnnnnllncccnnnnn', { n: 'netherrack', l: 'lava', c: 'crimson_nylium' }],
+  the_end: ['#dfe0a5', 'eeeeeeeeeeeeeoeeeeeeeeeeeeoeeeee', { e: 'end_stone', o: 'obsidian' }],
 };
-$('go').textContent = T.go;
+function paintWorld(c, env) {
+  const [plain, plan, blocks] = LOOKS[env] ?? LOOKS.normal, g = c.getContext('2d');
+  c.width = c.height = 64;
+  g.fillStyle = plain; g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 16; i++) {
+    const p = tile('minecraft:' + blocks[plan[(i >> 2) * 8 + (i & 3) + 2]], 0);
+    if (p) g.drawImage(p, (i & 3) * 16, (i >> 2) * 16);
+  }
+}
 
-addEventListener('keydown', e => {
-  if (e.key === 'Escape') { hideSpot(); $('search').blur(); return; }
-  if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return;
-  const step = 60, keys = { ArrowUp: [0, step], ArrowDown: [0, -step], ArrowLeft: [step, 0], ArrowRight: [-step, 0] };
-  if (keys[e.key]) { flight = null; pan(...keys[e.key]); moved(); }
-  else if (e.key === '+' || e.key === '=') zoomBy(0.6);
-  else if (e.key === '-') zoomBy(1 / 0.6);
-  else if (e.key === '/') { fold(false); $('search').focus(); }
-  else return;
-  e.preventDefault();
+// ---- lists ----
+function item(start, headline, more, onclick) {
+  const e = el('md-list-item', '', headline);
+  start.slot = 'start'; e.append(start);
+  if (more.below) { const s = el('span', '', more.below); s.slot = 'supporting-text'; e.append(s); }
+  if (more.end) { const s = el('span', '', more.end); s.slot = 'trailing-supporting-text'; e.append(s); }
+  if (onclick) { e.type = 'button'; e.onclick = onclick; }
+  return e;
+}
+const list = rows => el('md-list', '', ...rows);
+const swatch = c => { const i = el('span', 'swatch'); i.style.setProperty('--c', c); return i; };
+const matches = (text, find) => text.toLowerCase().includes(find);
+const playerRows = find => players.filter(p => matches(p.name, find)).map(p => item(face(p), p.name,
+  { below: p.world === world ? '' : worldName(worlds.find(w => w.name === p.world) ?? { name: p.world }), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => follow(p)));
+function pinRows(find) {
+  const w = worlds.find(w => w.name === world), all = pins.map(p => ({ ...p, icon: 'location_on' }));
+  if (w) all.unshift({ label: T.spawn, x: w.spawn[0], z: w.spawn[2], icon: 'flag' });
+  return all.filter(p => matches(p.label, find)).map(p => item(icon(p.icon), p.label, { end: `${p.x}, ${p.z}` }, () => fly(p.x + 0.5, p.z + 0.5, Math.min(cam.dist, 100))));
+}
+const areaRows = find => allAreas.filter(a => a.label && a.kind !== 'border' && matches(a.label, find)).slice(0, 200).map(a => {
+  const [x, z] = middle(a).map(Math.floor), wide = Math.max(...a.points.map(p => Math.hypot(p[0] - x, p[1] - z)));
+  return item(swatch(hex(a.rgb)), a.label, { below: T[a.kind] ?? '', end: `${x}, ${z}` }, () => fly(x + 0.5, z + 0.5, Math.min(MAX_DIST, Math.max(60, wide * 3))));
 });
 
-// ---- the clicked block ----
+// ---- search ----
+$('lens').append(icon('search'));
+$('clear').append(icon('close')); name($('clear'), T.clear);
+let hintsDrawn = '';
+function hints(open = !$('hints').hidden) {
+  const text = $('search').value.trim(), find = text.toLowerCase();
+  $('clear').hidden = !text;
+  $('hints').hidden = !open;
+  $('search').setAttribute('aria-expanded', String(open));
+  const now = JSON.stringify([open, find, world, players.map(p => p.name), pins, allAreas.length]);
+  if (!open || now === hintsDrawn) { if (!open) hintsDrawn = ''; return; }
+  hintsDrawn = now;
+  // "x z" or "x y z" is a place to go to.
+  const n = /^-?\d+(\.\d+)?([\s,]+-?\d+(\.\d+)?){1,2}$/.test(text) ? text.split(/[\s,]+/).map(v => Math.floor(v)) : null;
+  let rows;
+  if (n) {
+    const x = n[0], z = n.at(-1), far = Math.max(Math.abs(x), Math.abs(z)) > 3e7;
+    rows = far ? [] : [item(icon('travel_explore'), T.goTo(x, z), {}, () => fly(x + 0.5, z + 0.5))];
+  } else {
+    rows = [...playerRows(find), ...pinRows(find), ...(find ? areaRows(find) : [])].slice(0, find ? 30 : 6);
+  }
+  $('hints').replaceChildren(...(rows.length ? [list(rows)] : [el('p', '', T.nothing)]), ...(text ? [] : [el('p', '', T.hint)]));
+}
+$('search').onfocus = () => { layerBox(false); hints(true); };
+$('search').oninput = () => hints(true);
+$('search').onkeydown = e => { if (e.key === 'ArrowDown') { e.preventDefault(); $('hints').querySelector('md-list-item')?.focus(); } };
+$('find').onsubmit = e => { e.preventDefault(); hints(true); $('hints').querySelector('md-list-item')?.click(); };
+$('hints').onclick = e => { if (e.target.closest('md-list-item')) endSearch(); };
+$('box').addEventListener('focusout', e => { if (!$('box').contains(e.relatedTarget)) hints(false); });
+$('clear').onclick = () => { $('search').value = ''; $('search').focus(); hints(true); };
+// A press inside the suggestions keeps the focus there, so they are still open when it ends.
+$('hints').addEventListener('mousedown', e => e.preventDefault());
+function endSearch() { $('search').value = ''; hints(false); document.activeElement?.blur(); }
+
+// ---- the panel: a list, or the chosen block ----
+const chips = { players: ['group', T.players], pins: ['location_on', T.pins], areas: ['fence', T.areas] };
+for (const id in chips) {
+  const c = el('md-filter-chip', '', icon(chips[id][0], 'icon'));
+  c.label = chips[id][1]; c.elevated = true; c.dataset.view = id;
+  c.onclick = () => show(view === id ? null : id); // the chip has already changed its own look to match
+  $('chips').append(c);
+}
+function show(what) {
+  if (what !== 'block' && spot) { spot = null; frameBlock(null); }
+  view = what;
+  $('panel').classList.remove('tall');
+  layerBox(false);
+  draw(true);
+}
+let drawn = '';
+function draw(top) {
+  for (const c of $('chips').children) {
+    c.selected = c.dataset.view === view;
+    c.hidden = c.dataset.view === 'players' ? !info.players : c.dataset.view === 'areas' && !allAreas.some(a => a.label && a.kind !== 'border');
+  }
+  $('panel').hidden = !view;
+  document.body.classList.toggle('sheet', !!view);
+  hints();
+  // Only when something changed, so a list being scrolled or pressed is not replaced under the pointer.
+  const now = view && JSON.stringify([view, world, view === 'players' ? players.map(p => [p.uuid, p.world, Math.floor(p.x), Math.floor(p.z)]) : view === 'pins' ? pins
+    : view === 'areas' ? allAreas.map(a => [a.kind, a.label, a.points[0]]) : [spot, allAreas.length, Object.keys(names).length, !!atlasFaces]]);
+  if (now === drawn) return;
+  drawn = now;
+  if (!view) return;
+  const at = top ? 0 : $('content').scrollTop;
+  if (view === 'block') $('content').replaceChildren(...blockCard());
+  else {
+    const rows = { players: playerRows, pins: pinRows, areas: areaRows }[view]('');
+    $('content').replaceChildren(el('div', 'title', el('h1', '', chips[view][1]), iconButton('close', T.close, () => show(null))),
+      rows.length ? list(rows) : el('p', 'note', view === 'players' ? T.nobody : T.noAreas));
+  }
+  $('content').scrollTop = at;
+}
+
 let names = {}; // the game's own names in the page's language: { blocks: { id: name }, biomes: ... }
-const nameOf = (kind, id) => names[kind]?.[id] ?? words(id);
 const words = id => id.replace(/^\w+:/, '').split(/[_/]/).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+const nameOf = (kind, id) => names[kind]?.[id] ?? words(id);
 function picked(hit) {
-  if (!hit || (spot && hit.x === spot.x && hit.y === spot.y && hit.z === spot.z)) return hideSpot();
+  layerBox(false);
+  if (!hit || (spot && hit.x === spot.x && hit.y === spot.y && hit.z === spot.z)) { if (view === 'block' || small.matches) show(null); return; }
   showSpot(hit);
 }
 function showSpot(b) {
   spot = b;
-  $('spotname').textContent = b.name ? nameOf('blocks', b.name) : T.block;
-  $('spotbiome').textContent = b.biome ? nameOf('biomes', b.biome) : '';
-  for (const n of ['x', 'y', 'z']) $('spot' + n).textContent = b[n];
-  $('copypos').textContent = T.copyPos;
-  $('copylink').textContent = T.copyLink;
-  $('spot').hidden = false;
+  show('block');
   frameBlock(b);
+  uncover();
 }
-function hideSpot() {
-  if (!spot) return;
-  spot = null; $('spot').hidden = true;
-  frameBlock(null);
+/** Moves the map when the panel covers the chosen block. */
+function uncover() {
+  // Sizes from the layout, not from where the panel is while it slides in.
+  const at = vp && onPage(spot.x + 0.5, spot.y + 0.5, spot.z + 0.5), high = $('panel').offsetHeight, right = $('left').offsetLeft + $('panel').offsetWidth;
+  const top = small.matches ? innerHeight - high : $('left').offsetTop + $('panel').offsetTop;
+  if (!at || (small.matches ? at[1] < top - 30 : at[0] > right + 20 || at[1] > top + high + 40)) return;
+  const { x, z } = cam;
+  if (small.matches) pan(0, top / 2 + 50 - at[1]); else pan(right + 80 - at[0], 0);
+  const to = { x: cam.x, z: cam.z };
+  Object.assign(cam, { x, z });
+  flight = { from: { x, z }, to, start: performance.now() };
+  redraw();
 }
-$('spotclose').onclick = hideSpot;
-async function copy(button, text) {
+function blockCard() {
+  const b = spot, picture = b.name && blockPicture(b), env = worlds.find(w => w.name === world)?.env, facts = [];
+  const fact = (start, text, below) => facts.push(item(start, text, { below }));
+  if (b.biome) fact(icon('forest'), nameOf('biomes', b.biome), T.biome);
+  for (const a of allAreas) if (a.label && a.kind !== 'border' && inside(a, b.x + 0.5, b.z + 0.5)) fact(swatch(hex(a.rgb)), a.label, T[a.kind]);
+  if (env === 'normal') fact(icon('local_fire_department'), `${Math.floor(b.x / 8)}, ${Math.floor(b.z / 8)}`, T.inNether);
+  if (env === 'nether') fact(icon('public'), `${b.x * 8}, ${b.z * 8}`, T.inWorld);
+  fact(icon('grid_on'), `${b.x >> 4}, ${b.z >> 4}`, T.chunk);
+  const act = (id, text, onclick) => el('label', '', iconButton(id, text, onclick, 'md-filled-tonal-icon-button'), text);
+  return [
+    el('div', 'hero', el('div', '', el('h1', '', b.name ? nameOf('blocks', b.name) : T.block), ...(b.name ? [el('p', '', b.name)] : [])),
+      ...(picture ? [picture] : []), iconButton('close', T.close, () => show(null))),
+    el('dl', 'xyz', ...['x', 'y', 'z'].map(n => el('div', '', el('dt', '', n.toUpperCase()), el('dd', '', String(b[n]))))),
+    el('div', 'acts', act('content_copy', T.copyPos, () => copy(`${b.x} ${b.y} ${b.z}`)), act('link', T.copyLink, () => copy(link())),
+      act('center_focus_strong', T.closer, () => fly(b.x + 0.5, b.z + 0.5, Math.min(cam.dist, 40)))),
+    list(facts),
+  ];
+}
+/** Whether the outline goes around this place. */
+function inside(a, x, z) {
+  let odd = false;
+  a.points.forEach(([x0, z0], i) => {
+    const [x1, z1] = a.points[(i + 1) % a.points.length];
+    if (z0 > z !== z1 > z && x < (x1 - x0) * (z - z0) / (z1 - z0) + x0) odd = !odd;
+  });
+  return odd;
+}
+/** A link to this view and the chosen block. */
+function link() {
+  const deg = r => Math.round(r * 180 / Math.PI);
+  return `${location.origin}${location.pathname}#${encodeURIComponent(world)}:${spot.x},${spot.z},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}@${spot.x},${spot.y},${spot.z}`;
+}
+async function copy(text) {
   try { await navigator.clipboard.writeText(text); }
   catch { // plain http pages have no clipboard of their own
     const t = el('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = 0;
     document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
   }
-  button.textContent = T.copied;
+  snack(T.copied);
 }
-$('copypos').onclick = e => copy(e.currentTarget, `${spot.x} ${spot.y} ${spot.z}`);
-$('copylink').onclick = e => {
-  const deg = r => Math.round(r * 180 / Math.PI);
-  copy(e.currentTarget, `${location.origin}${location.pathname}#${encodeURIComponent(world)}:${spot.x},${spot.z},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}@${spot.x},${spot.y},${spot.z}`);
-};
 
-// ---- the sidebar ----
-const tabs = ['players', 'places', 'view'];
-for (const id of tabs) {
-  const b = el('button', '', el('span', '', T[id]), el('b'));
-  b.type = 'button'; b.dataset.tab = id; b.setAttribute('role', 'tab');
-  b.onclick = () => {
-    if (small.matches && !document.body.classList.contains('closed') && tab === id && !$('search').value) return fold(true);
-    tab = saved.tab = id; keep(); $('search').value = '';
-    if (small.matches) fold(false);
-    showTabs(); drawList();
+// On phones the panel is pulled: up for more of it, down to close it.
+let pull = null;
+$('panel').addEventListener('pointerdown', e => {
+  if (small.matches && e.target.closest('#grip, .hero, .title') && !e.target.closest('md-icon-button')) { pull = e.clientY; $('panel').setPointerCapture(e.pointerId); }
+});
+$('panel').addEventListener('pointermove', e => { if (pull !== null) $('panel').style.transform = `translateY(${Math.max(0, e.clientY - pull)}px)`; });
+for (const type of ['pointerup', 'pointercancel']) $('panel').addEventListener(type, e => {
+  if (pull === null) return;
+  const by = e.clientY - pull;
+  pull = null; $('panel').style.transform = '';
+  if (type === 'pointercancel') return;
+  if (by < -30) $('panel').classList.add('tall');
+  else if (by > 60) { if ($('panel').classList.contains('tall')) $('panel').classList.remove('tall'); else show(null); }
+});
+
+// ---- layers: the world, what is on the map, the page's colours ----
+name($('layers'), T.layers); $('layers').children[1].textContent = T.layers;
+$('layers').onclick = () => { if (small.matches) show(null); layerBox($('layerbox').hidden); };
+function layerBox(open) {
+  $('layerbox').hidden = !open;
+  $('layers').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  const setting = (id, text, on, change) => {
+    const s = name(el('md-switch'), text); s.selected = on;
+    s.addEventListener('change', () => { change(s.selected); keep(); });
+    return el('label', 'set', icon(id), el('span', '', text), s);
   };
-  $('tabs').append(b);
+  const kinds = [['players', 'person', info.players], ['pins', 'location_on', true], ...[['region', 'shield'], ['claim', 'fence'], ['border', 'public']].map(([k, i]) => [k, i, allAreas.some(a => a.kind === k)])];
+  $('layerbox').replaceChildren(el('h2', '', T.worlds),
+    el('div', 'worlds', ...worlds.map(w => {
+      const c = el('canvas'), b = el('button', '', c, worldName(w));
+      paintWorld(c, w.env);
+      b.type = 'button'; b.setAttribute('aria-pressed', String(w.name === world));
+      b.onclick = () => { if (w.name !== world) { stopFollowing(); openWorld(w, null); } layerBox(!small.matches); };
+      return b;
+    })),
+    el('h2', '', T.shown),
+    ...kinds.filter(k => k[2]).map(([k, i]) => setting(i, T[k], layers[k] !== false, on => { layers[k] = on; setAreas(allAreas); })),
+    setting('dark_mode', T.dark, saved.theme === 'dark', on => { saved.theme = on ? 'dark' : 'light'; theme(); }));
 }
-function showTabs() {
-  const none = small.matches && document.body.classList.contains('closed') || $('search').value.trim() !== '';
-  for (const b of $('tabs').children) b.setAttribute('aria-selected', String(!none && b.dataset.tab === tab));
-}
-const group = (title, kids) => el('section', '', ...(title ? [el('h2', '', title)] : []), ...kids);
-function row(kids, note, onclick, on) {
-  const b = el('button', 'row' + (on ? ' on' : ''), ...kids, el('small', '', note));
-  b.type = 'button'; b.onclick = onclick;
-  return b;
-}
-const square = c => { const i = el('i'); i.style.setProperty('--c', c); return i; };
-const worldName = w => /^world(_nether|_the_end)?$/.test(w.name) ? T.envs[w.env] ?? w.name : w.name;
+canvas.addEventListener('pointerdown', () => { layerBox(false); if (!$('hints').hidden) endSearch(); });
 
-const playerRows = list => list.map(p => row([face(p), el('span', '', p.name)],
-  p.world === world ? `${Math.floor(p.x)}, ${Math.floor(p.z)}` : worldName(worlds.find(w => w.name === p.world) ?? { name: p.world }), () => follow(p), p.uuid === following));
-function placeRows(find) {
-  const hit = name => name.toLowerCase().includes(find), out = [], w = worlds.find(w => w.name === world);
-  const go = (x, z, dist) => () => fly(x + 0.5, z + 0.5, dist ?? Math.min(cam.dist, 100));
-  const own = pins.filter(p => hit(p.label)).map(p => row([square('var(--ink)'), el('span', '', p.label)], `${p.x}, ${p.z}`, go(p.x, p.z)));
-  if (w && hit(T.spawn)) own.unshift(row([square('var(--soft)'), el('span', '', T.spawn)], `${w.spawn[0]}, ${w.spawn[2]}`, go(w.spawn[0], w.spawn[2])));
-  if (own.length) out.push(group(T.pins, own));
-  for (const kind of ['region', 'claim']) {
-    const list = allAreas.filter(a => a.kind === kind && a.label && hit(a.label));
-    if (!list.length) continue;
-    out.push(group(`${T[kind]} ${list.length}`, list.slice(0, 200).map(a => {
-      const [x, z] = middle(a).map(Math.floor), wide = Math.max(...a.points.map(p => Math.hypot(p[0] - x, p[1] - z)));
-      return row([square(hex(a.rgb)), el('span', '', a.label)], `${x}, ${z}`, go(x, z, Math.min(MAX_DIST, Math.max(60, wide * 3))));
-    })));
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (!$('hints').hidden) endSearch();
+    else if (!$('layerbox').hidden) layerBox(false);
+    else show(null);
+    return;
   }
-  return out;
+  if (e.target.closest?.('input, md-list, md-switch, md-chip-set') || e.metaKey || e.ctrlKey || e.altKey) return;
+  const step = 60, keys = { ArrowUp: [0, step], ArrowDown: [0, -step], ArrowLeft: [step, 0], ArrowRight: [-step, 0] };
+  if (keys[e.key]) { flight = null; pan(...keys[e.key]); moved(); }
+  else if (e.key === '+' || e.key === '=') zoomBy(0.6);
+  else if (e.key === '-') zoomBy(1 / 0.6);
+  else if (e.key === '/') $('search').focus();
+  else return;
+  e.preventDefault();
+});
+
+// ---- what is under the mouse, in the corner; asked for at most every 60 ms ----
+let hoverAt = 0, hoverTimer = 0;
+function hover(x, y) {
+  clearTimeout(hoverTimer);
+  const wait = hoverAt + 60 - performance.now();
+  if (wait > 0) { hoverTimer = setTimeout(hover, wait, x, y); return; }
+  hoverAt = performance.now();
+  pick(x, y, true);
 }
-function viewRows() {
-  const kinds = [...(info.players ? ['players'] : []), 'pins', ...['region', 'claim', 'border'].filter(k => allAreas.some(a => a.kind === k))];
-  const boxes = kinds.map(k => {
-    const box = el('input'); box.type = 'checkbox'; box.checked = layers[k] !== false;
-    box.onchange = () => { layers[k] = box.checked; keep(); setAreas(allAreas); };
-    return el('label', 'row', el('span', '', T[k]), box);
-  });
-  const choice = el('div', 'choice', ...[[undefined, T.auto], ['light', T.light], ['dark', T.dark]].map(([value, text]) => {
-    const b = el('button', '', text); b.type = 'button'; b.setAttribute('aria-pressed', String(saved.theme === value));
-    b.onclick = () => { saved.theme = value; keep(); theme(); drawList(); };
-    return b;
-  }));
-  return [group(T.layers, boxes), group(T.theme, [choice])];
-}
-let drawn = '';
-function drawList() {
-  const find = $('search').value.trim().toLowerCase();
-  // Only when something changed, so a list being scrolled or clicked is not replaced under the pointer.
-  const now = JSON.stringify([find, tab, saved.theme, following, world, info, players.map(p => [p.uuid, p.world, Math.floor(p.x), Math.floor(p.z)]), pins, allAreas.map(a => [a.kind, a.label, a.points[0]])]);
-  if (now === drawn) return;
-  drawn = now;
-  $('tabs').firstElementChild.hidden = !info.players;
-  if (!info.players && tab === 'players') tab = 'places';
-  $('tabs').firstElementChild.lastElementChild.textContent = players.length || '';
-  showTabs();
-  let parts;
-  if (find) {
-    const who = playerRows(players.filter(p => p.name.toLowerCase().includes(find)));
-    parts = [...(who.length ? [group(T.players, who)] : []), ...placeRows(find)];
-    if (!parts.length) parts = [el('p', '', T.none)];
-  } else if (tab === 'players') parts = players.length ? [group('', playerRows(players))] : [el('p', '', T.nobody)];
-  else parts = tab === 'places' ? placeRows('') : viewRows();
-  const top = $('list').scrollTop;
-  $('list').replaceChildren(...parts);
-  $('list').scrollTop = top;
-}
-$('search').placeholder = T.search;
-$('search').setAttribute('aria-label', T.search);
-$('search').oninput = drawList;
-$('search').onkeydown = e => { if (e.key === 'Enter') $('list').querySelector('button.row')?.click(); };
-$('world').setAttribute('aria-label', T.world);
-$('world').onchange = () => { stopFollowing(); openWorld(worlds.find(w => w.name === $('world').value), null); };
+function hovered(b) { $('under').textContent = b ? `${b.name ? nameOf('blocks', b.name) : T.block}  ${b.x}, ${b.y}, ${b.z}` : ''; }
+canvas.addEventListener('pointerleave', () => { clearTimeout(hoverTimer); hoverId++; hovered(null); });
 
 // ---- news from the server ----
 function showStatus() { $('status').textContent = offline ? T.lost : inflight ? T.loading(inflight) : ''; }
-function gotAreas(list) { allAreas = list; setAreas(list); drawList(); }
+function gotAreas(list) { allAreas = list; setAreas(list); draw(); }
 async function loadPins() {
   const w = world;
   try {
     const list = await (await fetch('api/pins/' + encodeURIComponent(w))).json();
-    if (w === world) { pins = list; drawList(); redraw(); }
+    if (w === world) { pins = list; draw(); redraw(); }
   } catch { /* the server may be restarting */ }
 }
 function worldOpened() {
   allAreas = []; pins = []; flight = null;
-  hideSpot();
-  loadAreas(); loadPins(); drawList();
+  if (view === 'block') show(null);
+  paintWorld($('layers').firstElementChild, worlds.find(w => w.name === world)?.env);
+  loadAreas(); loadPins(); draw();
 }
 setInterval(() => { if (world && !document.hidden) loadPins(); }, 15000);
 async function pollPlayers() {
@@ -291,7 +439,7 @@ async function pollPlayers() {
       const p = following && players.find(p => p.uuid === following);
       if (following && !p) stopFollowing();
       else if (p && p.world !== world) follow(p);
-      redraw(); drawList();
+      redraw(); draw();
     } catch { offline = true; }
     showStatus();
   }
@@ -314,51 +462,32 @@ function placeLabels() {
     if (!at) return;
     let e = labels.get(id);
     if (!e) { e = make(); $('labels').append(e); labels.set(id, e); }
-    e.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, calc(-100% - 4px))`;
+    e.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, calc(-100% - 2px))`;
     seen.add(id);
   };
   // The names nearest the middle of the view, when close enough to read them.
   const near = (list, place, most) => list.map(o => [o, ...place(o)]).map(o => [...o, Math.hypot(o[1] - cam.x, o[2] - cam.z)])
     .filter(o => o[3] < cam.dist * 1.5 + 40).sort((a, b) => a[3] - b[3]).slice(0, most);
   if (cam.dist < 300) {
-    for (const [a, x, z] of near(areas.filter(a => a.label), middle, 20)) {
-      put(`area:${a.kind}:${a.label}:${x}:${z}`, x, a.y1, z, () => { const e = el('div', 'label area', a.label); e.style.setProperty('--c', hex(a.rgb)); return e; });
-    }
+    for (const [a, x, z] of near(areas.filter(a => a.label), middle, 20)) put(`area:${a.kind}:${a.label}:${x}:${z}`, x, a.y1, z, () => el('div', 'label area', a.label));
   }
-  if (layers.pins !== false) for (const [p] of near(pins, p => [p.x, p.z], 50)) put(`pin:${p.label}:${p.x}:${p.z}`, p.x + 0.5, p.y + 1, p.z + 0.5, () => el('div', 'label pin', p.label));
-  if (layers.players !== false) for (const p of players) if (p.world === world) put(p.uuid, p.x, p.y + 2, p.z, () => el('div', 'label player', face(p), p.name));
+  if (layers.pins !== false) for (const [p] of near(pins, p => [p.x, p.z], 50)) put(`pin:${p.label}:${p.x}:${p.z}`, p.x + 0.5, p.y + 1, p.z + 0.5, () => el('div', 'label pin', p.label, icon('location_on-fill')));
+  if (layers.players !== false) for (const p of players) if (p.world === world) put(p.uuid, p.x, p.y + 2, p.z, () => el('div', 'label player', p.name, face(p)));
+  if (spot) put(`block:${spot.x}:${spot.y}:${spot.z}`, spot.x + 0.5, spot.y + 1, spot.z + 0.5, () => el('div', 'label block', `${spot.x}, ${spot.y}, ${spot.z}`));
   for (const [id, e] of labels) if (!seen.has(id)) { e.remove(); labels.delete(id); }
-  if (spot) {
-    const at = onPage(spot.x + 0.5, spot.y + 1, spot.z + 0.5);
-    $('spot').style.visibility = at ? '' : 'hidden';
-    if (at) {
-      // Kept inside the map: under the block when there is no room above it, and moved in from the sides.
-      const half = $('spot').offsetWidth / 2 + 8, x = Math.max(half, Math.min(canvas.clientWidth - half, at[0]));
-      const below = at[1] < $('spot').offsetHeight + 76, low = below && onPage(spot.x + 0.5, spot.y, spot.z + 0.5);
-      $('spot').classList.toggle('below', below);
-      $('spot').style.left = x + 'px'; $('spot').style.top = (low ? low[1] : at[1]) + 'px';
-      $('spot').style.setProperty('--at', at[0] - x + 'px');
-      $('spot').classList.toggle('off', Math.abs(at[0] - x) > half - 16);
-    }
-  }
 }
 
 async function start() {
   if (!gl) { $('nogl').textContent = T.nogl; $('nogl').hidden = false; return; }
   setupGL();
   theme();
-  fold(small.matches || !!saved.closed);
-  drawList();
+  draw();
   try { info = await (await fetch('api/info')).json(); } catch { /* the built-in name */ }
-  fetch(`api/names/${ja ? 'ja' : 'en'}.json`).then(r => r.ok ? r.json() : {}).then(n => { names = n; if (spot) showSpot(spot); }).catch(() => { /* ids are shown */ });
-  document.title = $('title').textContent = info.title;
+  fetch(`api/names/${ja ? 'ja' : 'en'}.json`).then(r => r.ok ? r.json() : {}).then(n => { names = n; draw(); }).catch(() => { /* ids are shown */ });
+  document.title = info.title;
+  $('search').placeholder = T.search(info.title); $('search').setAttribute('aria-label', T.search(info.title));
   await loadTextures();
   worlds = await (await fetch('api/worlds')).json();
-  for (const w of worlds) {
-    const o = document.createElement('option');
-    o.value = w.name; o.textContent = worldName(w);
-    $('world').append(o);
-  }
   // #world:x,z,dist,yaw,pitch
   let w = worlds[0], at = null;
   const m = /^#([^:]+):(-?\d+),(-?\d+),(\d+),(-?\d+),(\d+)(?:@(-?\d+),(-?\d+),(-?\d+))?$/.exec(location.hash);

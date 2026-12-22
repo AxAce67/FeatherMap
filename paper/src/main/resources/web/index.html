@@ -4,49 +4,42 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>FeatherMap</title>
+<link rel="icon" href="api/icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<aside>
-  <header>
-    <strong id="title">FeatherMap</strong>
-    <button id="shut" type="button"><svg viewBox="0 0 16 16"><path d="M10 4L6 8l4 4"/></svg></button>
-  </header>
-  <div id="pickers">
-    <select id="world"></select>
-    <input id="search" type="search" autocomplete="off" spellcheck="false">
-  </div>
-  <nav id="tabs" role="tablist"></nav>
-  <div id="list"></div>
-</aside>
-<main>
-  <canvas id="map"></canvas>
-  <div id="labels"></div>
-  <div id="bar">
-    <button id="menu" type="button"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
-    <form id="coords" autocomplete="off">
-      <label>X<input id="cx" maxlength="9" enterkeyhint="go"></label>
-      <label>Z<input id="cz" maxlength="9" enterkeyhint="go"></label>
-      <button id="go"></button>
+<canvas id="map"></canvas>
+<div id="labels"></div>
+
+<div id="left">
+  <div id="box">
+    <form id="find" role="search">
+      <span id="lens"></span>
+      <input id="search" type="text" autocomplete="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-controls="hints" aria-expanded="false">
+      <md-icon-button id="clear" type="button" hidden></md-icon-button>
     </form>
-    <span id="status"></span>
+    <div id="hints" hidden></div>
   </div>
-  <div id="tools">
-    <button id="north" type="button"><svg viewBox="0 0 24 24"><path class="n" d="M12 3l4 9H8z"/><path class="s" d="M12 21l4-9H8z"/></svg></button>
-    <button id="flat" type="button"></button>
-    <button id="in" type="button"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-    <button id="out" type="button"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
-  </div>
-  <div id="chip" hidden><span></span><button type="button"></button></div>
-  <div id="spot" hidden>
-    <header><strong id="spotname"></strong><button id="spotclose" type="button"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></header>
-    <span id="spotbiome"></span>
-    <dl><div><dt>X</dt><dd id="spotx"></dd></div><div><dt>Y</dt><dd id="spoty"></dd></div><div><dt>Z</dt><dd id="spotz"></dd></div></dl>
-    <footer><button id="copypos" type="button"></button><button id="copylink" type="button"></button></footer>
-  </div>
-  <span id="debug"></span>
-</main>
+  <section id="panel" hidden>
+    <div id="grip"></div>
+    <div id="content"></div>
+  </section>
+</div>
+<md-chip-set id="chips"></md-chip-set>
+
+<button id="layers" type="button" aria-expanded="false"><canvas width="64" height="64"></canvas><span></span><md-ripple></md-ripple></button>
+<section id="layerbox" hidden></section>
+
+<div id="tools">
+  <button id="north" type="button"><svg viewBox="0 0 24 24"><path class="n" d="M12 2l4 10H8z"/><path class="s" d="M12 22l4-10H8z"/></svg><md-ripple></md-ripple></button>
+  <button id="flat" type="button"><span></span><md-ripple></md-ripple></button>
+  <div><button id="in" type="button"><md-ripple></md-ripple></button><button id="out" type="button"><md-ripple></md-ripple></button></div>
+</div>
+<div id="foot"><span id="status"></span><span id="under"></span><span id="scale"><b></b><i></i></span></div>
+<div id="snack" role="status" hidden><span></span><button type="button"></button></div>
+<span id="debug"></span>
 <div id="nogl" hidden></div>
+<script src="material.js"></script>
 <script src="app.js"></script>
 <script src="ui.js"></script>
 </body>

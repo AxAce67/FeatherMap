@@ -38,7 +38,7 @@ onmessage = e => {
       postMessage({ type: 'failed', world: w, tx: m.tx, tz: m.tz, error: String(err && err.stack || err) });
     });
   }
-  else if (m.type === 'pick') postMessage({ type: 'picked', world, id: m.id, hit: pickBlock(m.eye, m.dir, m.max) });
+  else if (m.type === 'pick') postMessage({ type: 'picked', world, id: m.id, hover: m.hover, hit: pickBlock(m.eye, m.dir, m.max) });
   else if (m.type === 'drop') { tiles.delete(key(m.tx, m.tz)); pending.delete(key(m.tx, m.tz)); }
 };
 
@@ -332,7 +332,7 @@ function blockAt([x, y, z], eye, dir) {
     if (!k) return null;
     const side = k.shape === PLANT ? 0.2 : 0, high = k.height > 0 && k.height < 16 && !k.top ? k.height / 16 : 1;
     if (!crosses(eye, dir, [x + side, y + (k.top && k.height < 16 ? 0.5 : 0), z + side], [x + 1 - side, y + high, z + 1 - side])) return null;
-    return k.hidden ? {} : { name: k.name, biome: t.biomeNames[t.biome[c]] };
+    return k.hidden ? {} : { name: k.name, biome: t.biomeNames[t.biome[c]], cube: k.full || k.water || k.shape === LEAVES || k.shape === CLEAR };
   }
   // Far away only heights and the kinds on top are known, one for every 2 by 2 blocks.
   const f = far.get(key(tx, tz));
