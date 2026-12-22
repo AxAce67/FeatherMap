@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Versions follow
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-23
+
 - Sends anonymous usage statistics to bStats; turn it off in `plugins/bStats/config.yml`
 - Fixed: making tiles ahead of time stopped for good after an unexpected error
 - Fixed: a request that failed unexpectedly was left without an answer; visitors who never finish reading are cut off
