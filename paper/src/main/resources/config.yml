@@ -12,7 +12,8 @@ web:
 
 textures:
   # Real block textures. They belong to Mojang, so they are not shipped with this plugin: when true, the plugin
-  # downloads this server's Minecraft version once from Mojang (about 30 MB) and takes the block pictures from it.
+  # downloads this server's Minecraft version once from Mojang (about 30 MB) and takes the block pictures from it, and
+  # the Japanese names of blocks and biomes (about 1 MB).
   # By setting this to true you agree to download Minecraft's files from Mojang. When false, the map uses plain colours.
   accept-download: false
 

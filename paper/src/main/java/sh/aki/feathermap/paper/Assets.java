@@ -42,7 +42,7 @@ import sh.aki.feathermap.core.BiomeColours;
  * owner agrees in config.yml, the game file is downloaded once from Mojang, checked, and the pictures are packed into
  * one image (atlas.png) with a list of which picture goes on which side of each block (atlas.json). The game's block
  * shapes (stairs, fences, torches...) and which block state uses which shape go in blocks.json. Grass, leaf and water
- * colours per biome go in biomes.json.
+ * colours per biome go in biomes.json. The game's names for blocks and biomes go in names-en.json and names-ja.json.
  */
 final class Assets {
 
@@ -90,6 +90,7 @@ final class Assets {
                 out.resolve("blocks.json"));
         if (files.exist()) {
             ready = files;
+            if (accepted) background(() -> makeNames(version));
             return;
         }
         if (!accepted) {
@@ -99,7 +100,7 @@ final class Assets {
         }
         List<String> biomes = new ArrayList<>();
         for (Biome b : RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME)) biomes.add(b.getKey().toString());
-        Thread t = new Thread(() -> {
+        background(() -> {
             try {
                 Path jar = gameFile(version);
                 make(jar, files, biomes);
@@ -108,8 +109,14 @@ final class Assets {
                 onReady.run();
             } catch (Exception e) {
                 log.log(Level.WARNING, "Could not prepare block textures; the map keeps plain colours", e);
+                return;
             }
-        }, "FeatherMap-textures");
+            makeNames(version);
+        });
+    }
+
+    private static void background(Runnable work) {
+        Thread t = new Thread(work, "FeatherMap-textures");
         t.setDaemon(true);
         t.start();
     }
@@ -158,15 +165,8 @@ final class Assets {
         Path jar = dir.resolve("minecraft-" + version + ".jar");
         if (Files.isRegularFile(jar)) return jar;
         log.info("Downloading Minecraft " + version + " from Mojang for block textures...");
-        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).followRedirects(HttpClient.Redirect.NORMAL).build();
-        JsonObject manifest = JsonParser.parseString(text(http, MANIFEST)).getAsJsonObject();
-        String url = null;
-        for (JsonElement v : manifest.getAsJsonArray("versions")) {
-            if (v.getAsJsonObject().get("id").getAsString().equals(version)) url = v.getAsJsonObject().get("url").getAsString();
-        }
-        if (url == null) throw new IOException("Mojang does not list version " + version);
-        JsonObject client = JsonParser.parseString(text(http, url)).getAsJsonObject()
-                .getAsJsonObject("downloads").getAsJsonObject("client");
+        HttpClient http = client();
+        JsonObject client = versionInfo(http, version).getAsJsonObject("downloads").getAsJsonObject("client");
         Files.createDirectories(dir);
         Path tmp = dir.resolve(jar.getFileName() + ".part");
         HttpResponse<Path> res = http.send(HttpRequest.newBuilder(URI.create(client.get("url").getAsString()))
@@ -179,6 +179,33 @@ final class Assets {
         }
         Files.move(tmp, jar, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         return jar;
+    }
+
+    private static HttpClient client() {
+        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).followRedirects(HttpClient.Redirect.NORMAL).build();
+    }
+
+    /** What Mojang publishes for this version: where its files are, and their checksums. */
+    private static JsonObject versionInfo(HttpClient http, String version) throws IOException, InterruptedException {
+        for (JsonElement v : JsonParser.parseString(text(http, MANIFEST)).getAsJsonObject().getAsJsonArray("versions")) {
+            JsonObject o = v.getAsJsonObject();
+            if (o.get("id").getAsString().equals(version)) return JsonParser.parseString(text(http, o.get("url").getAsString())).getAsJsonObject();
+        }
+        throw new IOException("Mojang does not list version " + version);
+    }
+
+    /** A small text file, refused unless it matches Mojang's checksum. */
+    private static String checked(HttpClient http, String url, String sha1) throws IOException, InterruptedException {
+        HttpResponse<byte[]> res = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(60)).build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        if (res.statusCode() != 200) throw new IOException(url + ": HTTP " + res.statusCode());
+        try {
+            String got = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(res.body()));
+            if (!got.equalsIgnoreCase(sha1)) throw new IOException(url + " does not match Mojang's checksum");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        return new String(res.body(), StandardCharsets.UTF_8);
     }
 
     private static String text(HttpClient http, String url) throws IOException, InterruptedException {
@@ -197,6 +224,68 @@ final class Assets {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    // ---- names ----
+
+    private static final String OBJECTS = "https://resources.download.minecraft.net/";
+    private static final String JAPANESE = "minecraft/lang/ja_jp.json";
+
+    /** The names file for "en" or "ja"; {@code null} while it is not made. */
+    Path names(String lang) {
+        Path f = dir.resolve(Bukkit.getMinecraftVersion()).resolve("names-" + lang + ".json");
+        return Files.isRegularFile(f) ? f : null;
+    }
+
+    /** Makes the missing names files: English is in the game file, Japanese is a download of its own (about 1 MB). */
+    private void makeNames(String version) {
+        try {
+            Path jar = gameJar();
+            if (names("en") == null && jar != null) {
+                try (ZipFile zip = new ZipFile(jar.toFile())) {
+                    keepNames(json(zip, "assets/minecraft/lang/en_us.json"), version, "en");
+                }
+            }
+            if (names("ja") == null) {
+                log.info("Downloading the Japanese block names from Mojang...");
+                HttpClient http = client();
+                JsonObject index = versionInfo(http, version).getAsJsonObject("assetIndex");
+                JsonObject objects = JsonParser.parseString(checked(http, index.get("url").getAsString(), index.get("sha1").getAsString()))
+                        .getAsJsonObject().getAsJsonObject("objects");
+                if (!objects.has(JAPANESE)) throw new IOException("Mojang does not list " + JAPANESE);
+                String hash = objects.getAsJsonObject(JAPANESE).get("hash").getAsString();
+                String body = checked(http, OBJECTS + hash.substring(0, 2) + "/" + hash, hash);
+                keepNames(JsonParser.parseString(body).getAsJsonObject(), version, "ja");
+                log.info("Japanese block names ready.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException e) {
+            log.log(Level.WARNING, "Could not prepare the names of blocks; the map shows their ids. Tried again at the next start", e);
+        }
+    }
+
+    private void keepNames(JsonObject all, String version, String lang) throws IOException {
+        if (all == null) throw new IOException("No " + lang + " names in the game's files");
+        Path out = dir.resolve(version).resolve("names-" + lang + ".json");
+        Files.createDirectories(out.getParent());
+        Path tmp = out.resolveSibling(out.getFileName() + ".part");
+        Files.writeString(tmp, new Gson().toJson(pickNames(all)));
+        Files.move(tmp, out, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** Only the names of blocks and biomes: { "blocks": { id: name }, "biomes": { id: name } }. */
+    static JsonObject pickNames(JsonObject all) {
+        JsonObject out = new JsonObject();
+        for (String[] kind : new String[][] {{"blocks", "block.minecraft."}, {"biomes", "biome.minecraft."}}) {
+            JsonObject names = new JsonObject();
+            for (var e : all.entrySet()) {
+                String id = e.getKey().startsWith(kind[1]) ? e.getKey().substring(kind[1].length()) : "";
+                if (!id.isEmpty() && id.indexOf('.') < 0) names.add("minecraft:" + id, e.getValue());
+            }
+            out.add(kind[0], names);
+        }
+        return out;
     }
 
     // ---- packing ----

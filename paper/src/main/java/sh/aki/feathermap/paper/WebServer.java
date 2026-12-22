@@ -99,6 +99,8 @@ final class WebServer {
             else if (path.equals("/api/atlas.json")) asset(ex, Assets.Files3::atlasJson, "application/json");
             else if (path.equals("/api/biomes.json")) asset(ex, Assets.Files3::biomesJson, "application/json");
             else if (path.equals("/api/blocks.json")) asset(ex, Assets.Files3::blocksJson, "application/json");
+            else if (path.equals("/api/names/en.json")) asset(ex, assets.names("en"), "application/json");
+            else if (path.equals("/api/names/ja.json")) asset(ex, assets.names("ja"), "application/json");
             else page(ex, path);
         } catch (IOException e) {
             // The viewer closed the page or lost the connection; nothing to do.
@@ -165,11 +167,14 @@ final class WebServer {
     /** A texture file, or 404 while there are none (the page then uses plain colours). */
     private void asset(HttpExchange ex, java.util.function.Function<Assets.Files3, java.nio.file.Path> pick, String type) throws IOException {
         Assets.Files3 files = assets.ready();
-        if (files == null) {
+        asset(ex, files == null ? null : pick.apply(files), type);
+    }
+
+    private void asset(HttpExchange ex, java.nio.file.Path file, String type) throws IOException {
+        if (file == null) {
             send(ex, 404, "text/plain", new byte[0]);
             return;
         }
-        java.nio.file.Path file = pick.apply(files);
         String tag = "\"" + Files.getLastModifiedTime(file).toMillis() + "\"";
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
         ex.getResponseHeaders().set("ETag", tag);

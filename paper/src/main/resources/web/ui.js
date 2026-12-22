@@ -143,6 +143,8 @@ addEventListener('keydown', e => {
 });
 
 // ---- the clicked block ----
+let names = {}; // the game's own names in the page's language: { blocks: { id: name }, biomes: ... }
+const nameOf = (kind, id) => names[kind]?.[id] ?? words(id);
 const words = id => id.replace(/^\w+:/, '').split(/[_/]/).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 function picked(hit) {
   if (!hit || (spot && hit.x === spot.x && hit.y === spot.y && hit.z === spot.z)) return hideSpot();
@@ -150,8 +152,8 @@ function picked(hit) {
 }
 function showSpot(b) {
   spot = b;
-  $('spotname').textContent = b.name ? words(b.name) : T.block;
-  $('spotbiome').textContent = b.biome ? words(b.biome) : '';
+  $('spotname').textContent = b.name ? nameOf('blocks', b.name) : T.block;
+  $('spotbiome').textContent = b.biome ? nameOf('biomes', b.biome) : '';
   for (const n of ['x', 'y', 'z']) $('spot' + n).textContent = b[n];
   $('copypos').textContent = T.copyPos;
   $('copylink').textContent = T.copyLink;
@@ -348,6 +350,7 @@ async function start() {
   fold(small.matches || !!saved.closed);
   drawList();
   try { info = await (await fetch('api/info')).json(); } catch { /* the built-in name */ }
+  fetch(`api/names/${ja ? 'ja' : 'en'}.json`).then(r => r.ok ? r.json() : {}).then(n => { names = n; if (spot) showSpot(spot); }).catch(() => { /* ids are shown */ });
   document.title = $('title').textContent = info.title;
   await loadTextures();
   worlds = await (await fetch('api/worlds')).json();
