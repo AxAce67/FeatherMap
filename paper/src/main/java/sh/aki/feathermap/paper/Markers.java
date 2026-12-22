@@ -88,26 +88,20 @@ final class Markers {
         out.add(new Area("border", "", box(c.getX() - r, c.getZ() - r, c.getX() + r, c.getZ() + r), sea - 8, sea + 40, 0x4aa3ff));
     }
 
-    // ---- ChunkyBorder: ChunkyBorderProvider.get().getApi().getBorder(world) -> Optional<Border> ----
+    // ---- ChunkyBorder: ChunkyBorderProvider.get().getBorder(world) -> Optional<BorderData>; its getBorder() is the shape ----
 
     private static void chunkyBorder(World w, int sea, List<Area> out) throws Exception {
         Object chunky = Class.forName("org.popcraft.chunkyborder.ChunkyBorderProvider").getMethod("get").invoke(null);
-        Object api = call(chunky, "getApi");
-        Optional<?> found = (Optional<?>) call(api, "getBorder", w.getName());
+        Optional<?> found = (Optional<?>) call(chunky, "getBorder", w.getName());
         if (found.isEmpty()) return;
-        Object b = found.get();
-        String shape = ((String) call(b, "shape")).toLowerCase(Locale.ROOT);
-        double cx = (double) call(b, "centerX"), cz = (double) call(b, "centerZ");
-        double rx = (double) call(b, "radiusX"), rz = (double) call(b, "radiusZ");
-        List<double[]> pts = switch (shape) {
-            case "square", "rectangle" -> box(cx - rx, cz - rz, cx + rx, cz + rz);
-            case "circle", "ellipse", "star" -> ellipse(cx, cz, rx, rz, 96);
-            case "diamond" -> regular(cx, cz, rx, rz, 4, 0);
-            case "triangle" -> regular(cx, cz, rx, rz, 3, -Math.PI / 2);
-            case "pentagon" -> regular(cx, cz, rx, rz, 5, -Math.PI / 2);
-            case "hexagon" -> regular(cx, cz, rx, rz, 6, 0);
-            default -> box(cx - rx, cz - rz, cx + rx, cz + rz);
-        };
+        Object shape = call(found.get(), "getBorder"); // a Chunky shape: AbstractPolygon has points(), AbstractEllipse has radii()
+        List<double[]> pts = new ArrayList<>();
+        if (shape.getClass().getSuperclass().getSimpleName().equals("AbstractPolygon")) {
+            for (Object p : (List<?>) call(shape, "points")) pts.add(new double[] {coord(p, "x"), coord(p, "z")});
+        } else {
+            Object c = call(shape, "center"), r = call(shape, "radii");
+            pts = ellipse(coord(c, "x"), coord(c, "z"), coord(r, "x"), coord(r, "z"), 96);
+        }
         out.add(new Area("border", "", pts, sea - 8, sea + 40, 0x4aa3ff));
     }
 
@@ -142,7 +136,7 @@ final class Markers {
         }
     }
 
-    /** A WorldEdit vector's coordinate: x() in newer versions, getX() in older ones. */
+    /** A vector's coordinate: x() in newer WorldEdit, getX() in older ones and in Chunky. */
     private static double coord(Object v, String axis) throws Exception {
         Object n;
         try {
@@ -180,15 +174,6 @@ final class Markers {
         List<double[]> out = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             double a = 2 * Math.PI * i / n;
-            out.add(new double[] {cx + rx * Math.cos(a), cz + rz * Math.sin(a)});
-        }
-        return out;
-    }
-
-    private static List<double[]> regular(double cx, double cz, double rx, double rz, int n, double start) {
-        List<double[]> out = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            double a = start + 2 * Math.PI * i / n;
             out.add(new double[] {cx + rx * Math.cos(a), cz + rz * Math.sin(a)});
         }
         return out;

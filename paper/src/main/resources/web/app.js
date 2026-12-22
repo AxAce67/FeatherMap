@@ -424,13 +424,27 @@ async function pollChanges() {
 }
 
 // ---- areas: borders, regions, claims (from /api/markers) ----
-// Each area is a low see-through wall along its outline with a clear line on top and at the bottom, so it reads as an
-// outline from above and as a fence from the side.
-let areaProg = null, areaLoc = null, areaVao = null, areaBuf = null, areaCount = 0, areas = [];
+// Each area is a low see-through wall along its outline with a line on top and at the bottom. The lines keep the same
+// width on screen, so the outline is there from straight above too; behind hills the top line shows faintly.
+let areaProg = null, areaLoc = null, areaVao = null, areaBuf = null, areaWalls = 0, areaCount = 0, areas = [];
 function setupAreas() {
   const vs = `#version 300 es
-    in vec3 aPos; in vec4 aCol; uniform mat4 uVP; uniform vec3 uOff; out vec4 vCol;
-    void main() { gl_Position = uVP * vec4(aPos + uOff, 1.0); vCol = aCol; }`;
+    in vec3 aPos; in vec3 aEnd; in float aSide; in vec4 aCol;
+    uniform mat4 uVP; uniform vec3 uOff; uniform vec2 uView; uniform float uWide, uAlpha; out vec4 vCol;
+    void main() {
+      vec4 p = uVP * vec4(aPos + uOff, 1.0);
+      if (aSide != 0.0) { // a line: moved sideways on screen, away from the way to its other end
+        vec4 q = uVP * vec4(aEnd + uOff, 1.0);
+        const float near = 0.05; // cut a line that goes behind the camera
+        if (p.w < near && q.w > near) p = mix(q, p, (q.w - near) / (q.w - p.w));
+        else if (q.w < near && p.w > near) q = mix(p, q, (p.w - near) / (p.w - q.w));
+        vec2 d = (q.xy / q.w - p.xy / p.w) * uView;
+        d = d / max(length(d), 1e-4);
+        p.xy += vec2(-d.y, d.x) * aSide * uWide / uView * p.w;
+      }
+      gl_Position = p;
+      vCol = vec4(aCol.rgb, aCol.a * uAlpha);
+    }`;
   const fs = `#version 300 es
     precision mediump float; in vec4 vCol; out vec4 o; void main() { o = vCol; }`;
   const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
@@ -438,44 +452,42 @@ function setupAreas() {
   gl.attachShader(areaProg, sh(gl.VERTEX_SHADER, vs));
   gl.attachShader(areaProg, sh(gl.FRAGMENT_SHADER, fs));
   gl.linkProgram(areaProg);
-  areaLoc = { uVP: gl.getUniformLocation(areaProg, 'uVP'), uOff: gl.getUniformLocation(areaProg, 'uOff') };
+  areaLoc = Object.fromEntries(['uVP', 'uOff', 'uView', 'uWide', 'uAlpha'].map(n => [n, gl.getUniformLocation(areaProg, n)]));
   areaVao = gl.createVertexArray();
   areaBuf = gl.createBuffer();
   gl.bindVertexArray(areaVao);
   gl.bindBuffer(gl.ARRAY_BUFFER, areaBuf);
-  const aPos = gl.getAttribLocation(areaProg, 'aPos'), aCol = gl.getAttribLocation(areaProg, 'aCol');
-  gl.enableVertexAttribArray(aPos);
-  gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 16, 0);
-  gl.enableVertexAttribArray(aCol);
-  gl.vertexAttribPointer(aCol, 4, gl.UNSIGNED_BYTE, true, 16, 12);
+  for (const [name, n, type, at] of [['aPos', 3, gl.FLOAT, 0], ['aEnd', 3, gl.FLOAT, 12], ['aSide', 1, gl.FLOAT, 24], ['aCol', 4, gl.UNSIGNED_BYTE, 28]]) {
+    const a = gl.getAttribLocation(areaProg, name);
+    gl.enableVertexAttribArray(a);
+    gl.vertexAttribPointer(a, n, type, type !== gl.FLOAT, 32, at);
+  }
   gl.bindVertexArray(null);
 }
 function setAreas(list) {
   areas = list;
-  const quads = [];
+  const walls = [], tops = [], feet = [];
   for (const a of list) {
-    const r = (a.rgb >> 16) & 255, g = (a.rgb >> 8) & 255, b = a.rgb & 255;
-    const pts = a.points, line = Math.max(0.15, (a.y1 - a.y0) * 0.04);
-    for (let i = 0; i < pts.length; i++) {
-      const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
-      quads.push([x0, z0, x1, z1, a.y0, a.y1, r, g, b, 45]);
-      quads.push([x0, z0, x1, z1, a.y1 - line, a.y1, r, g, b, 230]);
-      quads.push([x0, z0, x1, z1, a.y0, a.y0 + line, r, g, b, 160]);
-    }
+    const col = [(a.rgb >> 16) & 255, (a.rgb >> 8) & 255, a.rgb & 255];
+    a.points.forEach(([x0, z0], i) => {
+      const [x1, z1] = a.points[(i + 1) % a.points.length];
+      const wall = (x, y, z) => walls.push([x, y, z, 0, 0, 0, 0, ...col, 40]);
+      wall(x0, a.y0, z0); wall(x1, a.y0, z1); wall(x1, a.y1, z1); wall(x0, a.y0, z0); wall(x1, a.y1, z1); wall(x0, a.y1, z0);
+      for (const [into, y, alpha] of [[tops, a.y1, 235], [feet, a.y0, 130]]) {
+        const p = side => into.push([x0, y, z0, x1, y, z1, side, ...col, alpha]);
+        const q = side => into.push([x1, y, z1, x0, y, z0, -side, ...col, alpha]); // seen from this end, left is right
+        p(1); p(-1); q(1); q(1); p(-1); q(-1);
+      }
+    });
   }
-  const buf = new ArrayBuffer(quads.length * 6 * 16), f = new Float32Array(buf), u = new Uint8Array(buf);
-  let o = 0;
-  for (const [x0, z0, x1, z1, y0, y1, r, g, b, al] of quads) {
-    for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y0, z0], [x1, y1, z1], [x0, y1, z0]]) {
-      f[o / 4] = x; f[o / 4 + 1] = y; f[o / 4 + 2] = z;
-      u[o + 12] = r; u[o + 13] = g; u[o + 14] = b; u[o + 15] = al;
-      o += 16;
-    }
-  }
+  const all = [...walls, ...tops, ...feet];
+  const buf = new ArrayBuffer(all.length * 32), f = new Float32Array(buf), u = new Uint8Array(buf);
+  all.forEach((v, i) => { f.set(v.slice(0, 7), i * 8); u.set(v.slice(7), i * 32 + 28); });
   if (!areaProg) setupAreas();
   gl.bindBuffer(gl.ARRAY_BUFFER, areaBuf);
   gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
-  areaCount = quads.length * 6;
+  areaWalls = walls.length;
+  areaCount = all.length;
   redraw();
 }
 async function loadAreas() {
@@ -492,6 +504,13 @@ function drawAreas() {
   gl.uniform3f(areaLoc.uOff, -cam.x, -cam.y, -cam.z);
   gl.disable(gl.CULL_FACE); // both sides of the wall
   gl.bindVertexArray(areaVao);
+  gl.uniform2f(areaLoc.uView, canvas.width, canvas.height);
+  gl.uniform1f(areaLoc.uWide, 2.4 * canvas.width / canvas.clientWidth);
+  gl.disable(gl.DEPTH_TEST);
+  gl.uniform1f(areaLoc.uAlpha, 0.6);
+  gl.drawArrays(gl.TRIANGLES, areaWalls, (areaCount - areaWalls) / 2); // the top lines, through hills
+  gl.enable(gl.DEPTH_TEST);
+  gl.uniform1f(areaLoc.uAlpha, 1);
   gl.drawArrays(gl.TRIANGLES, 0, areaCount);
   gl.enable(gl.CULL_FACE);
   gl.useProgram(prog);
