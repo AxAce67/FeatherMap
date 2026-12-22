@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Versions follow
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-23
+
 First version.
 
 - 3D map of every world in the browser, on computers and phones; straight down in 2D too
