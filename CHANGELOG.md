@@ -9,7 +9,8 @@ First version.
 
 - 3D map of every world in the browser, on computers and phones; straight down in 2D too
 - Far land in less detail, so the view reaches a long way
-- Real block textures and shapes, downloaded from Mojang if you agree; plain colours otherwise
+- The Nether without its roof, and the End's islands from every side
+- Real block textures and shapes, chests, beds, signs, banners and heads included, downloaded from Mojang if you agree; plain colours otherwise
 - Day and night with the server's time; torches and lamps glow
 - Players with their faces, a click to follow one, and `/map hide`
 - Markers with 14 icons and any colour (`/map marker`)

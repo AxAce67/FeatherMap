@@ -42,6 +42,10 @@ Dark caves are not on the map.
 | --- | --- |
 | <img src=".github/images/en/far.jpg" width="100%" alt="The view from afar"> | <img src=".github/images/en/night.jpg" width="100%" alt="At night, torches and lamps glow"> |
 
+| The Nether, without its roof | The End |
+| --- | --- |
+| <img src=".github/images/en/nether.jpg" width="100%" alt="The Nether, without its roof"> | <img src=".github/images/en/end.jpg" width="100%" alt="The End"> |
+
 | Measuring a distance | On a phone |
 | --- | --- |
 | <img src=".github/images/en/measure.jpg" width="100%" alt="Measuring a distance"> | <img src=".github/images/en/phone.jpg" width="240" alt="On a phone"> |

@@ -28,7 +28,7 @@ public final class TileBuilder {
     /** Extra depth for columns on the tile's edge. */
     static final int EDGE_DEPTH = 6;
     /** Bump when the format changes; old tiles on disk are then made again. */
-    public static final int VERSION = 6;
+    public static final int VERSION = 7;
     private static final byte[] MAGIC = {'S', 'K', 'A', '0' + VERSION};
 
     private final int minY;
@@ -95,6 +95,8 @@ public final class TileBuilder {
                 for (int y = bottom - 1; y >= Math.max(minY, deepest); y--) {
                     if (touchesDaylight(source, x, y, z) && source.kind(x, y, z) != null) lit = y;
                 }
+                // Nothing but lit air under it: a floating island, seen from below too.
+                if (lit > minY && open(source, x, lit - 1, z)) lit = minY;
                 List<Run> runs = runs(source, x, z, top[i], bottom, lit);
                 out.add(runs.isEmpty() ? Column.EMPTY : new Column(lit, runs, glows(source, x, z, high + 1, lit)));
             }

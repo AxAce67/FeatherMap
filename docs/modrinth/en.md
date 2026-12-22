@@ -5,7 +5,8 @@ The server only sends the blocks that can be seen from outside, and the browser 
 ## Features
 
 - **3D and 2D**: move around freely, or look straight down. Far land is drawn in less detail, so you can see a long way
-- **Real block textures and shapes**: stairs, fences, flowers and flowing water look like in the game
+- **Real block textures and shapes**: stairs, fences, chests, beds, signs, flowers and flowing water look like in the game
+- **The Nether and the End too**: the Nether is shown without its roof
 - **Day and night**: the map follows the time on your server, and torches and lamps glow in the dark
 - **Players**: see who is where, with their faces, and follow someone. Anyone can hide their place with `/map hide`
 - **Markers**: put a shop, a home or a station on the map, with 14 icons and any colour

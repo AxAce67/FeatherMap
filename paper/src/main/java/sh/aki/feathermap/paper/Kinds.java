@@ -92,6 +92,9 @@ final class Kinds {
                 || m == Material.LILY_PAD || Tag.PRESSURE_PLATES.isTagged(m)) {
             return new Kind(name, state, rgb, Kind.BOX, 1, false, wet);
         }
+        // Thin things the game calls solid, so that they are not big boxes where there are no shapes to draw.
+        if (Tag.ALL_SIGNS.isTagged(m) || Tag.BANNERS.isTagged(m)) return new Kind(name, state, rgb, Kind.PLANT, 16, false, wet);
+        if (Tag.BEDS.isTagged(m)) return new Kind(name, state, rgb, Kind.BOX, 9, false, wet);
         if (!m.isSolid() && !m.isOccluding()) return new Kind(name, state, rgb, Kind.PLANT, 16, false, wet);
         return new Kind(name, state, rgb, Kind.BOX, 16, m.isOccluding(), wet);
     }

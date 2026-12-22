@@ -51,8 +51,8 @@ final class Shapes {
         return models;
     }
 
-    /** The shapes of one block by state, or {@code null} if it has none the map can draw. */
-    Object state(String id) {
+    /** The shapes of one block by state ({@code extra}: a model added to each, or -1), or {@code null} if it has none the map can draw. */
+    Object state(String id, int extra) {
         JsonObject state = json("assets/minecraft/blockstates/" + id + ".json");
         if (state == null) return null;
         List<Object> out = new ArrayList<>();
@@ -60,6 +60,7 @@ final class Shapes {
             for (var e : state.getAsJsonObject("variants").entrySet()) {
                 List<Object> parts = parts(e.getValue());
                 if (parts.isEmpty()) continue;
+                if (extra >= 0) parts = List.of(parts.get(0), List.of(extra, 0, 0, 0));
                 Map<String, String> cond = new LinkedHashMap<>();
                 if (!e.getKey().isEmpty()) {
                     for (String pair : e.getKey().split(",")) {

@@ -41,6 +41,10 @@ Minecraft サーバー（Paper / Purpur）のワールドを、パソコンや�
 | --- | --- |
 | <img src=".github/images/ja/far.jpg" width="100%" alt="遠くまで見渡したところ"> | <img src=".github/images/ja/night.jpg" width="100%" alt="夜はたいまつやランプのまわりが光る"> |
 
+| ネザー（屋根を外したところ） | エンド |
+| --- | --- |
+| <img src=".github/images/ja/nether.jpg" width="100%" alt="ネザー（屋根を外したところ）"> | <img src=".github/images/ja/end.jpg" width="100%" alt="エンド"> |
+
 | 距離を測る | スマホの画面 |
 | --- | --- |
 | <img src=".github/images/ja/measure.jpg" width="100%" alt="距離を測る"> | <img src=".github/images/ja/phone.jpg" width="240" alt="スマホの画面"> |

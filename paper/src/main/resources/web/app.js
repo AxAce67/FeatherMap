@@ -37,6 +37,9 @@ const touch = matchMedia('(pointer: coarse)').matches;
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 let SKY = [0.875, 0.906, 0.933]; // follows the light or dark page
+const MOON = [0.29, 0.34, 0.50];
+// Worlds without a sky: the colour of the air, and how bright it is away from lamps and lava.
+const AIR = { nether: { sky: [0.20, 0.06, 0.055], shade: [0.80, 0.70, 0.67] }, the_end: { sky: [0.075, 0.055, 0.10], shade: null } };
 
 // ---- camera ----
 const cam = { x: 0, y: 64, z: 0, yaw: 0, pitch: 0.75, dist: 120 };
@@ -109,7 +112,7 @@ function setupGL() {
   const fs = `#version 300 es
     precision highp float; // phones get the picture positions wrong with less (stripes, holes)
     in vec4 vCol; in float vFog; in float vGlow; in vec2 vUV; flat in float vSlot;
-    uniform float uNight; uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; uniform vec2 uAtlas; out vec4 o;
+    uniform float uNight; uniform vec3 uShade; uniform vec3 uSky; uniform sampler2D uTex; uniform float uCut; uniform vec2 uAtlas; out vec4 o;
     void main() {
       vec4 c = vCol;
       if (vSlot < 65000.0) {
@@ -132,7 +135,7 @@ function setupGL() {
         // Moonlight, and the light of torches: weaker with distance as in the game, and warmer the weaker it is.
         float g = vGlow / (3.0 - 2.0 * vGlow);
         vec3 lamp = vec3(g, g * ((g * 0.6 + 0.4) * 0.6 + 0.4), g * (g * g * 0.6 + 0.4)) * 1.1;
-        c.rgb *= mix(vec3(1.0), min(vec3(0.29, 0.34, 0.50) + lamp, 1.0), uNight);
+        c.rgb *= mix(vec3(1.0), min(uShade + lamp, 1.0), uNight);
       }
       // The solid pass draws whole: its alpha only says how much of the pixel's edge the shape covers.
       o = vec4(mix(c.rgb, uSky, vFog), uCut >= 0.5 && vCol.a < 0.98 ? 1.0 : c.a);
@@ -149,7 +152,7 @@ function setupGL() {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   loc = {};
-  for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky', 'uNight', 'uAtlas', 'uTex', 'uCut']) loc[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uVP', 'uOrigin', 'uEye', 'uFog', 'uSky', 'uNight', 'uShade', 'uAtlas', 'uTex', 'uCut']) loc[n] = gl.getUniformLocation(prog, n);
   loc.aP = gl.getAttribLocation(prog, 'aP');
   loc.aCol = gl.getAttribLocation(prog, 'aCol');
   gl.enable(gl.DEPTH_TEST);
@@ -415,10 +418,12 @@ function frame(now) {
   gl.uniformMatrix4fv(loc.uVP, false, vp);
   gl.uniform3fv(loc.uEye, eye);
   gl.uniform2f(loc.uFog, r * 0.65, r);
-  const sky = SKY.map((v, i) => v + ([0.045, 0.065, 0.12][i] - v) * night);
+  const air = AIR[worlds.find(w => w.name === world)?.env];
+  const sky = air ? air.sky : SKY.map((v, i) => v + ([0.045, 0.065, 0.12][i] - v) * night);
   gl.clearColor(...sky, 1);
   gl.uniform3fv(loc.uSky, sky);
-  gl.uniform1f(loc.uNight, night);
+  gl.uniform1f(loc.uNight, air ? (air.shade ? 1 : 0) : night);
+  gl.uniform3fv(loc.uShade, air?.shade ?? MOON);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform2f(loc.uAtlas, atlasSize[0], atlasSize[1]);
   gl.uniform1i(loc.uTex, 0);
@@ -915,7 +920,7 @@ function openWorld(w, at) {
   world = w.name; opened++;
   setAreas([]);
   worldOpened();
-  worker.postMessage({ type: 'world', world: { id: opened, name: world, base } });
+  worker.postMessage({ type: 'world', world: { id: opened, name: world, base, dark: AIR[worlds.find(w => w.name === world)?.env]?.sky.map(v => Math.round(v * 255)) ?? [22, 22, 26] } });
   if (at) Object.assign(cam, at);
   else { cam.x = w.spawn[0] + 0.5; cam.y = w.spawn[1]; cam.z = w.spawn[2] + 0.5; }
   landing = true; landAt = null; stretch = 1;

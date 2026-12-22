@@ -13,7 +13,7 @@ const SOURCE = 16 * 8 / 9; // height of still water's surface, in sixteenths
 // hardly at all, as in the game. Below 250, so the page uses this rather than the picture's own.
 const waterAlpha = depth => Math.min(248, 185 + depth * 9);
 
-let world = null;   // { id, name, base }: a new one each time a world is opened, so late answers for another are told apart
+let world = null;   // { id, name, base, dark }: a new one each time a world is opened, so late answers for another are told apart
 let atlas = null;   // { size, blocks: { name: { f: [6 slots], t: [6 tints] } } } or null: plain colours
 let biomes = {};    // name -> [grass, foliage, water]
 let shapes = null;  // blocks.json: { states, models, tints } or null: boxes only
@@ -146,7 +146,7 @@ async function loadFar(w, list) {
 
 function decodeFar(buf) {
   const v = new DataView(buf);
-  let p = 12; // "SKF4", x, z (already known)
+  let p = 12; // "SKF5", x, z (already known)
   const minY = v.getInt16(p); p += 2;
   const varint = () => {
     let r = 0, s = 0, b;
@@ -403,7 +403,7 @@ function crosses(eye, dir, lo, hi) {
 
 function decode(buf) {
   const v = new DataView(buf);
-  let p = 4; // "SKA6"
+  let p = 4; // "SKA7"
   const tx = v.getInt32(p); p += 4;
   const tz = v.getInt32(p); p += 4;
   const minY = v.getInt16(p); p += 2;
@@ -472,7 +472,7 @@ function decode(buf) {
     light = new Uint8Array(S * S * (lightHi - lightLo + 1));
     for (let i = 0; i < glows.length; i += 4) for (let y = glows[i + 1], n = glows[i + 2]; n > 0; n--, y--) light[(y - lightLo) * S * S + glows[i]] = glows[i + 3];
   }
-  return { tx, tz, kinds, yLo, yHi, cells, lo, top, biome, colours, biomeNames, light, lightLo, lightHi };
+  return { tx, tz, minY, kinds, yLo, yHi, cells, lo, top, biome, colours, biomeNames, light, lightLo, lightHi };
 }
 
 function kindOf(name, state, r, g, b, shape, height, full, wet) {
@@ -695,15 +695,27 @@ function build(t) {
     return [corner(-1, -1), corner(-1, 1), corner(1, 1), corner(1, -1)];
   };
 
+  // Where the open space goes on into the dark, of which nothing was sent: darkness, not the sky.
+  const dark = (x, y, z) => {
+    for (const side of [DOWN, NORTH, SOUTH, WEST, EAST]) {
+      const d = DIRS[side], nx = x + d[0], ny = y + d[1], nz = z + d[2];
+      if (ny < t.minY || cell(t, nx, ny, nz) !== UNKNOWN) continue;
+      if ((nx < 0 || nx >= S || nz < 0 || nz >= S) && !tiles.has(key(t.tx + Math.floor(nx / S), t.tz + Math.floor(nz / S)))) continue;
+      solid.glow = 0;
+      for (const q of faceCorners(side ^ 1, [nx * 16, ny * 16, nz * 16], [nx * 16 + 16, ny * 16 + 16, nz * 16 + 16])) solid.vertex(q[0], q[1], q[2], -1, 0, 0, ...world.dark, 255);
+    }
+  };
+
   for (let z = 0; z < S; z++) {
     for (let x = 0; x < S; x++) {
       const c = z * S + x;
       if (t.lo[c] === -Infinity) continue;
       for (let y = t.yHi; y >= t.lo[c]; y--) {
         const k = t.cells[(y - t.yLo) * S * S + c];
-        if (!k) continue;
+        if (!k) { if (y < t.top[c]) dark(x, y, z); continue; }
         const kind = t.kinds[k - 1];
         if (kind.hidden) continue;
+        if (!kind.full) dark(x, y, z);
         // Shapes smaller than a block, and water, take the light of their own cell, or of the one above.
         if (lit) solid.glow = clear.glow = Math.max(glow(t, x, y, z), glow(t, x, y + 1, z)) * 4;
         if (kind.water || kind.wet) waterCell(t, clear, x, y, z, c);
@@ -878,9 +890,16 @@ function plant(t, m, x, y, z, kind, c) {
 
 function send(t) {
   const mesh = build(t);
-  const top = t.top.slice();
+  const top = t.top.slice(); // what one stands on, so without the grass
   let lo = Infinity;
-  for (let c = 0; c < S * S; c++) if (t.lo[c] > -Infinity) lo = Math.min(lo, t.lo[c]);
+  for (let c = 0; c < S * S; c++) {
+    if (t.lo[c] === -Infinity) continue;
+    lo = Math.min(lo, t.lo[c]);
+    for (let y = top[c]; y >= t.lo[c]; y--) {
+      const k = cell(t, c % S, y, Math.floor(c / S));
+      if (k > 0 && t.kinds[k - 1].shape !== PLANT) { top[c] = y; break; }
+    }
+  }
   postMessage({ type: 'mesh', world: world.id, tx: t.tx, tz: t.tz, solid: mesh.solid, clear: mesh.clear, top,
     base: (t.yLo - 2) * 16, yLo: lo === Infinity ? t.yLo : lo, yHi: t.yHi + 1 }, [mesh.solid, mesh.clear, top.buffer]);
 }

@@ -176,7 +176,7 @@ class TileBuilderTest {
     void packedTileReadsBack() throws IOException {
         byte[] packed = new TileBuilder(-64).build(3, -2, new Terrain(flat(50), 62, -100));
         try (var in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(packed)))) {
-            assertArrayEquals(new byte[] {'S', 'K', 'A', '6'}, in.readNBytes(4));
+            assertArrayEquals(new byte[] {'S', 'K', 'A', '7'}, in.readNBytes(4));
             assertEquals(3, in.readInt());
             assertEquals(-2, in.readInt());
             assertEquals(-64, in.readShort());

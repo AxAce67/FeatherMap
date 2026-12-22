@@ -25,6 +25,7 @@ import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
 import sh.aki.feathermap.core.FarBuilder;
 import sh.aki.feathermap.core.Kind;
+import sh.aki.feathermap.core.Roofed;
 import sh.aki.feathermap.core.TileBuilder;
 import sh.aki.feathermap.core.TileSource;
 
@@ -205,14 +206,15 @@ final class Tiles {
             CompletableFuture<Stored> f = copyChunks(world, tx, tz, true).thenApplyAsync(snaps -> {
                 if (snaps == null) return null;
                 long start = System.nanoTime();
-                Source source = new Source(snaps, world);
+                Source blocks = new Source(snaps, world);
+                TileSource source = seen(blocks, world);
                 byte[] bytes = new TileBuilder(world.getMinHeight()).build(tx, tz, source);
                 // The far view comes almost free from the same copies.
                 staleFar.remove(k);
                 write(farFile(world, tx, tz), new FarBuilder(world.getMinHeight()).build(tx, tz, source));
                 packNanos.addAndGet(System.nanoTime() - start);
                 made.incrementAndGet();
-                if (world.hasSkyLight() && source.unlit()) {
+                if (world.hasSkyLight() && blocks.unlit()) {
                     // Chunks just read from disk may not have their daylight worked out yet: make this tile again soon.
                     Bukkit.getScheduler().runTaskLater(plugin, () -> stale.add(k), UNLIT_RETRY_MS / 50);
                 }
@@ -267,7 +269,7 @@ final class Tiles {
             staleFar.remove(k);
             CompletableFuture<Stored> f = copyChunks(world, tx, tz, false).thenApplyAsync(snaps -> {
                 if (snaps == null) return null;
-                Source source = new Source(snaps, world);
+                TileSource source = seen(new Source(snaps, world), world);
                 return write(file, new FarBuilder(world.getMinHeight()).build(tx, tz, source));
             }, workers);
             f.whenComplete((s, e) -> {
@@ -448,26 +450,44 @@ final class Tiles {
         } while (System.nanoTime() < end);
     }
 
+    /** The blocks to draw: as they are, or, in a world under a roof, as if the roof were taken off. */
+    private static TileSource seen(Source blocks, World world) {
+        if (!world.hasCeiling()) return blocks;
+        int high = world.getLogicalHeight();
+        return new Roofed(blocks, world.getMinHeight(), world.getMinHeight() + high - 1, world.getMinHeight() + high * 7 / 10);
+    }
+
     private static final Kind AIR = new Kind("minecraft:air", 0, Kind.BOX, 0);
 
-    /** Blocks of one tile and the ring around it, read from chunk copies. Worker threads. */
+    /** Blocks of one tile and those around it, read from chunk copies. Worker threads. */
     private final class Source implements TileSource {
         private final ChunkSnapshot[] snaps;
         private final int minY, maxY;
-        private final boolean ceiling;
-        /** Only worlds with a sky have nights; the others need no light. */
-        private final boolean night;
+        /** Open to the sky, but with no daylight worked out (the End): everything outside counts as lit. */
+        private final boolean open;
+        /** The End has neither nights nor dark places, so it needs no light of lamps. */
+        private final boolean lamps;
+        /** How far outside the tile is asked for. */
+        private final int margin, width;
         private boolean unlit;
-        /** Kinds already looked up, since the same blocks are asked for several times; {@link #AIR} where there is none. */
-        private final Kind[] known;
+        /** Per chunk, {@link #filled}; 0 until asked for. */
+        private final int[] used = new int[16];
+        /**
+         * Kinds already looked up, since the same blocks are asked for several times; {@link #AIR} where there is none.
+         * One array per 16 layers, made when needed: a single big one makes Java clean up its memory far more often.
+         */
+        private final Kind[][] known;
 
         Source(ChunkSnapshot[] snaps, World world) {
             this.snaps = snaps;
             this.minY = world.getMinHeight();
             this.maxY = world.getMaxHeight();
-            this.ceiling = world.hasCeiling();
-            this.night = world.hasSkyLight();
-            this.known = new Kind[34 * 34 * (maxY - minY)];
+            boolean roof = world.hasCeiling();
+            this.open = !world.hasSkyLight() && !roof;
+            this.lamps = world.hasSkyLight() || roof;
+            this.margin = roof ? Roofed.REACH + 1 : 1;
+            this.width = TileBuilder.SIZE + 2 * margin;
+            this.known = new Kind[(maxY - minY + 15) / 16][];
         }
 
         private ChunkSnapshot at(int x, int z) {
@@ -483,12 +503,15 @@ final class Tiles {
         @Override
         public Kind kind(int x, int y, int z) {
             if (y < minY || y >= maxY) return null;
-            int i = ((y - minY) * 34 + z + 1) * 34 + x + 1;
-            Kind k = known[i];
+            int layer = y - minY;
+            Kind[] part = known[layer >> 4];
+            if (part == null) part = known[layer >> 4] = new Kind[width * width * 16];
+            int i = ((layer & 15) * width + z + margin) * width + x + margin;
+            Kind k = part[i];
             if (k == null) {
                 ChunkSnapshot s = at(x, z);
                 k = s == null ? null : kinds.of(s.getBlockData(x & 15, y, z & 15));
-                known[i] = k == null ? AIR : k;
+                part[i] = k == null ? AIR : k;
             }
             return k == AIR ? null : k;
         }
@@ -497,13 +520,13 @@ final class Tiles {
         public int skyLight(int x, int y, int z) {
             ChunkSnapshot s = at(x, z);
             if (s == null || y < minY) return 0;
-            if (y >= maxY) return 15;
+            if (y >= maxY || open) return 15;
             return s.getBlockSkyLight(x & 15, y, z & 15);
         }
 
         @Override
         public int blockLight(int x, int y, int z) {
-            ChunkSnapshot s = night ? at(x, z) : null;
+            ChunkSnapshot s = lamps ? at(x, z) : null;
             return s == null || y < minY || y >= maxY ? 0 : s.getBlockEmittedLight(x & 15, y, z & 15);
         }
 
@@ -512,17 +535,22 @@ final class Tiles {
             ChunkSnapshot s = at(x, z);
             if (s == null) return Integer.MIN_VALUE;
             int y = s.getHighestBlockYAt(x & 15, z & 15);
-            if (ceiling) {
-                // Under a roof (the Nether): skip the roof and the air under it, and start at the ground below.
-                while (y >= minY && kind(x, y, z) != null) y--;
-                while (y >= minY && kind(x, y, z) == null) y--;
-                return y;
-            }
             if (x >= 0 && x < 32 && z >= 0 && z < 32 && y + 1 < maxY && (x & 15) == 8 && (z & 15) == 8
                     && s.getBlockSkyLight(8, y + 1, 8) == 0) {
                 unlit = true;
             }
+            // The game's height stops at what one can stand on: grass, torches, heads and rails are above it.
+            int cx = (x >> 4) + 1 + ((z >> 4) + 1) * 4;
+            if (used[cx] == 0) used[cx] = filled(s);
+            for (int high = minY + used[cx] * 16 - 1; high > y; high--) if (kind(x, high, z) != null) return high;
             return y;
+        }
+
+        /** How many 16-high sections, from the bottom, hold everything there is in this chunk. At least 1. */
+        private int filled(ChunkSnapshot s) {
+            int n = (maxY - minY) / 16;
+            while (n > 1 && s.isSectionEmpty(n - 1)) n--;
+            return n;
         }
 
         @Override
