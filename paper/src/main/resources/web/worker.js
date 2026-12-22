@@ -24,13 +24,14 @@ const key = (tx, tz) => tx + ',' + tz;
 onmessage = e => {
   const m = e.data;
   if (m.type === 'meta') { atlas = m.atlas; biomes = m.biomes || {}; shapes = m.shapes || null; avg = m.avg || null; water = null; dirt = null; }
-  else if (m.type === 'world') { world = m.world; tiles.clear(); pending.clear(); far.clear(); }
+  else if (m.type === 'world') { world = m.world; tiles.clear(); pending.clear(); far.clear(); coming.clear(); }
   else if (m.type === 'far') {
     const w = world;
     loadFar(w, m.list).catch(err => {
       postMessage({ type: 'fardone', world: w.id, list: m.list, error: String(err && err.stack || err) });
     });
   }
+  else if (m.type === 'coming') { coming = new Set(m.list); if (!flushTimer && pending.size) flushTimer = setTimeout(flush, 40); }
   else if (m.type === 'fardrop') far.delete(key(m.tx, m.tz));
   else if (m.type === 'load') {
     const w = world;
@@ -52,6 +53,7 @@ async function load(w, tx, tz) {
     res = null;
   }
   if (w !== world) return;
+  coming.delete(key(tx, tz));
   if (!res || (!res.ok && res.status !== 204)) {
     postMessage({ type: 'failed', world: w.id, tx, tz, busy: !!res && res.status === 503 });
     return;
@@ -62,24 +64,30 @@ async function load(w, tx, tz) {
     return;
   }
   tiles.set(key(tx, tz), decode(buf));
-  // Build this tile and rebuild its neighbours (they drew walls along the shared edge), batched so a tile that gets
+  postMessage({ type: 'came', world: w.id, tx, tz }); // so the page asks for the next while this one waits for its shape
+  // Build this tile and rebuild its neighbours (walls along the shared edge, shade and light at the corners), batched so a tile that gets
   // several new neighbours at once is built only once.
   later(tx, tz);
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (tiles.has(key(tx + dx, tz + dz))) later(tx + dx, tz + dz);
+  for (const [dx, dz] of AROUND) if (tiles.has(key(tx + dx, tz + dz))) later(tx + dx, tz + dz);
 }
 
-const pending = new Set();
+const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+let coming = new Set();     // tiles the page still waits for
+const pending = new Map();  // tile -> when it began to wait for its shape
+const PATIENCE = 1500;
 let flushTimer = 0;
 function later(tx, tz) {
-  pending.add(key(tx, tz));
+  if (!pending.has(key(tx, tz))) pending.set(key(tx, tz), performance.now());
   if (!flushTimer) flushTimer = setTimeout(flush, 40);
 }
 function flush() {
   flushTimer = 0;
-  const keys = [...pending];
-  pending.clear();
-  for (const k of keys) {
+  const now = performance.now();
+  for (const [k, since] of [...pending]) {
     const t = tiles.get(k);
+    // A neighbour on its way would change this tile's edge again, so its shape waits for it, but not for long.
+    if (t && now - since < PATIENCE && AROUND.some(([dx, dz]) => coming.has(key(t.tx + dx, t.tz + dz)))) continue;
+    pending.delete(k);
     if (!t) continue;
     try {
       send(t);
@@ -87,6 +95,7 @@ function flush() {
       postMessage({ type: 'failed', world: world.id, tx: t.tx, tz: t.tz, error: String(err && err.stack || err) });
     }
   }
+  if (pending.size) flushTimer = setTimeout(flush, 200);
 }
 
 // ---- the far view: one height and block per 2×2 blocks, many tiles per request ----
@@ -538,7 +547,7 @@ function glow(t, x, y, z) {
 }
 /** Whether any light can fall on this tile's faces; most tiles have none, and then none of the below is worked out. */
 function anyGlow(t) {
-  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (tiles.get(key(t.tx + dx, t.tz + dz))?.light) return true;
+  for (const [dx, dz] of [[0, 0], ...AROUND]) if (tiles.get(key(t.tx + dx, t.tz + dz))?.light) return true;
   return false;
 }
 /**

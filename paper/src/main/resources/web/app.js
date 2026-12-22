@@ -198,7 +198,7 @@ function free(part) {
 // ---- tiles ----
 const worker = new Worker('worker.js');
 const tiles = new Map(); // "tx,tz" -> { tx, tz, state, solid, clear, top, retry }
-let inflight = 0;
+let inflight = 0, waiting = 0;
 const MAX_INFLIGHT = 6;
 const key = (tx, tz) => tx + ',' + tz;
 
@@ -236,6 +236,10 @@ worker.onmessage = e => {
   const t = tiles.get(key(m.tx, m.tz));
   if (!t) return;
   if (t.state === 'loading') inflight--;
+  if (m.type === 'came') {
+    if (t.state === 'loading') { t.state = 'came'; schedule(); }
+    return;
+  }
   if (m.type === 'mesh') {
     // A bigger tile than the shared index list covers: grow it before any VAO uses it.
     quadIndices(Math.max(m.solid.byteLength, m.clear.byteLength) / 48);
@@ -311,6 +315,11 @@ function schedule() {
     worker.postMessage({ type: 'load', tx, tz });
     inflight++;
   }
+  // The worker shapes a tile once those beside it are there, so it needs to know which will come.
+  const coming = want.map(([, tx, tz]) => key(tx, tz));
+  for (const [k, t] of tiles) if (t.state === 'loading') coming.push(k);
+  if (coming.length || waiting) worker.postMessage({ type: 'coming', list: coming });
+  waiting = coming.length;
   for (const [k, t] of tiles) {
     if (t.state === 'loading') continue;
     if (Math.hypot((t.tx + 0.5) * S - cam.x, (t.tz + 0.5) * S - cam.z) > r + 3 * S) {

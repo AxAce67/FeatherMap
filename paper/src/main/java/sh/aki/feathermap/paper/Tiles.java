@@ -434,6 +434,8 @@ final class Tiles {
         } while (System.nanoTime() < end);
     }
 
+    private static final Kind AIR = new Kind("minecraft:air", 0, Kind.BOX, 0);
+
     /** Blocks of one tile and the ring around it, read from chunk copies. Worker threads. */
     private final class Source implements TileSource {
         private final ChunkSnapshot[] snaps;
@@ -442,6 +444,8 @@ final class Tiles {
         /** Only worlds with a sky have nights; the others need no light. */
         private final boolean night;
         private boolean unlit;
+        /** Kinds already looked up, since the same blocks are asked for several times; {@link #AIR} where there is none. */
+        private final Kind[] known;
 
         Source(ChunkSnapshot[] snaps, World world) {
             this.snaps = snaps;
@@ -449,6 +453,7 @@ final class Tiles {
             this.maxY = world.getMaxHeight();
             this.ceiling = world.hasCeiling();
             this.night = world.hasSkyLight();
+            this.known = new Kind[34 * 34 * (maxY - minY)];
         }
 
         private ChunkSnapshot at(int x, int z) {
@@ -463,9 +468,15 @@ final class Tiles {
 
         @Override
         public Kind kind(int x, int y, int z) {
-            ChunkSnapshot s = at(x, z);
-            if (s == null || y < minY || y >= maxY) return null;
-            return kinds.of(s.getBlockData(x & 15, y, z & 15));
+            if (y < minY || y >= maxY) return null;
+            int i = ((y - minY) * 34 + z + 1) * 34 + x + 1;
+            Kind k = known[i];
+            if (k == null) {
+                ChunkSnapshot s = at(x, z);
+                k = s == null ? null : kinds.of(s.getBlockData(x & 15, y, z & 15));
+                known[i] = k == null ? AIR : k;
+            }
+            return k == AIR ? null : k;
         }
 
         @Override

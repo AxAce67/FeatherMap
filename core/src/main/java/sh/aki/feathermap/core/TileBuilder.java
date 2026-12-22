@@ -62,11 +62,13 @@ public final class TileBuilder {
         // Tops and floors for the tile and the ring around it; index (z + 1) * RING + (x + 1).
         int[] top = new int[RING * RING];
         int[] floor = new int[RING * RING];
+        int[] dawn = new int[RING * RING]; // the lowest spot daylight reaches
         for (int z = -1; z <= SIZE; z++) {
             for (int x = -1; x <= SIZE; x++) {
                 int i = (z + 1) * RING + x + 1;
                 top[i] = source.top(x, z);
                 floor[i] = top[i] < minY ? Integer.MAX_VALUE : surface(source, x, z, top[i]);
+                dawn[i] = lowestDaylight(source, x, z, top[i]);
             }
         }
         List<Column> out = new ArrayList<>(SIZE * SIZE);
@@ -88,8 +90,10 @@ public final class TileBuilder {
                 bottom = Math.max(bottom, minY);
                 // Deeper blocks that daylight reaches from the side.
                 int lit = bottom;
-                for (int y = bottom - 1; y >= minY; y--) {
-                    if (source.kind(x, y, z) != null && touchesDaylight(source, x, y, z)) lit = y;
+                // None lies lower than daylight itself does here or beside, so the dark ground is not even looked at.
+                int deepest = Math.min(dawn[i] - 1, Math.min(Math.min(dawn[i - 1], dawn[i + 1]), Math.min(dawn[i - RING], dawn[i + RING])));
+                for (int y = bottom - 1; y >= Math.max(minY, deepest); y--) {
+                    if (touchesDaylight(source, x, y, z) && source.kind(x, y, z) != null) lit = y;
                 }
                 List<Run> runs = runs(source, x, z, top[i], bottom, lit);
                 out.add(runs.isEmpty() ? Column.EMPTY : new Column(lit, runs, glows(source, x, z, high + 1, lit)));
@@ -113,6 +117,11 @@ public final class TileBuilder {
             start = y;
         }
         return out;
+    }
+
+    private int lowestDaylight(TileSource source, int x, int z, int top) {
+        for (int y = minY; y <= top; y++) if (source.skyLight(x, y, z) > 0) return y;
+        return Integer.MAX_VALUE;
     }
 
     /** The y of the first block from the top that hides what is below, or minY. */
