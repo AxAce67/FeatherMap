@@ -4,6 +4,11 @@ web:
   # Address and port of the map page. Open http://<server>:<port>/ in a browser.
   bind: 0.0.0.0
   port: 8190
+  # The address players open, for the link in /map (e.g. https://map.example.com). Empty: the name they joined with,
+  # and the port above.
+  address: ''
+  # Shown at the top of the page.
+  title: FeatherMap
 
 textures:
   # Real block textures. They belong to Mojang, so they are not shipped with this plugin: when true, the plugin

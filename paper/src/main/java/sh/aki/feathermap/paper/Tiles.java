@@ -81,6 +81,12 @@ final class Tiles {
     private final Set<String> nothing = ConcurrentHashMap.newKeySet();
     /** Recent chunk copies, main thread only. */
     private final LinkedHashMap<String, Copy> copies = new LinkedHashMap<>(64, 0.75f, true);
+    /** World -> tiles with land, once the region files were looked through; everything else is known to be empty. */
+    private final Map<String, Set<Long>> land = new ConcurrentHashMap<>();
+    /** World -> tiles where a chunk was made or changed since start: the region files may not have it yet. */
+    private final Map<String, Set<Long>> newLand = new ConcurrentHashMap<>();
+    /** World -> tiles made before this time are made again (/feathermap render). */
+    private final Map<String, Long> redoBefore = new ConcurrentHashMap<>();
     private final AtomicInteger made = new AtomicInteger();
     private final AtomicLong packNanos = new AtomicLong();
 
@@ -146,6 +152,7 @@ final class Tiles {
         stale.add(k);
         staleFar.add(k);
         nothing.remove(k);
+        newLand.computeIfAbsent(world, w -> ConcurrentHashMap.newKeySet()).add(at(tx, tz));
         changes.put(k, now);
     }
 
@@ -168,7 +175,7 @@ final class Tiles {
         String key = key(world.getName(), tx, tz);
         Path file = root.resolve(world.getName()).resolve(tx + "_" + tz + ".bin");
         if (!stale.contains(key) && fresh(file)) return CompletableFuture.completedFuture(stored(file));
-        if (nothing.contains(key)) return CompletableFuture.completedFuture(null);
+        if (empty(key, world.getName(), tx, tz)) return CompletableFuture.completedFuture(null);
         CompletableFuture<Stored> already = making.get(key);
         if (already != null) return already;
         if (making.size() >= MAX_MAKING) return CompletableFuture.failedFuture(new Busy());
@@ -219,7 +226,7 @@ final class Tiles {
         String key = key(world.getName(), tx, tz);
         Path file = farFile(world, tx, tz);
         if (!staleFar.contains(key) && fresh(file)) return CompletableFuture.completedFuture(stored(file));
-        if (nothing.contains(key)) return CompletableFuture.completedFuture(null);
+        if (empty(key, world.getName(), tx, tz)) return CompletableFuture.completedFuture(null);
         CompletableFuture<Stored> already = makingFar.get(key);
         if (already != null) return already;
         if (makingFar.size() >= MAX_MAKING) return CompletableFuture.failedFuture(new Busy());
@@ -238,17 +245,59 @@ final class Tiles {
         });
     }
 
-    /** Tiles made since start, the average time spent packing one, and how many wait to be made again. */
-    String stats(boolean ja) {
+    /** Tiles of this world that hold a chunk in its region files or in memory (see {@link #at}). */
+    void landKnown(String world, Set<Long> tiles) {
+        land.put(world, Set.copyOf(tiles));
+    }
+
+    static long at(int tx, int tz) {
+        return ((long) tx << 32) | (tz & 0xffffffffL);
+    }
+
+    /** True where nothing was ever generated, answered without asking the main thread. */
+    private boolean empty(String key, String world, int tx, int tz) {
+        if (nothing.contains(key)) return true;
+        Set<Long> known = land.get(world);
+        return known != null && !known.contains(at(tx, tz)) && !newLand.getOrDefault(world, Set.of()).contains(at(tx, tz));
+    }
+
+    /** Has every tile of this world made again, whatever its age. The old ones are shown to nobody any more. */
+    void redo(String world) {
+        redoBefore.put(world, System.currentTimeMillis());
+        nothing.removeIf(k -> k.startsWith(world + "/"));
+        copies.clear();
+    }
+
+    /** Tiles made since start. */
+    int made() {
+        return made.get();
+    }
+
+    /** Average time spent packing one tile, in ms. */
+    double msEach() {
         int n = made.get();
-        double ms = n == 0 ? 0 : packNanos.get() / n / 1000 / 1000.0;
-        return ja ? "作ったタイル " + n + " 枚、1 枚 " + ms + " ms、作り直し待ち " + stale.size() + " 枚"
-                : n + " tiles made, " + ms + " ms each, " + stale.size() + " waiting to be made again";
+        return n == 0 ? 0 : packNanos.get() / n / 100_000 / 10.0;
+    }
+
+    /** Tiles whose blocks changed since they were made. */
+    int waiting() {
+        return stale.size();
+    }
+
+    /** Size of all map tiles. Reads the folder, so not for the main thread. */
+    long bytesOnDisk() {
+        try (var files = Files.walk(root)) {
+            return files.filter(Files::isRegularFile).mapToLong(f -> f.toFile().length()).sum();
+        } catch (IOException | UncheckedIOException e) {
+            return 0;
+        }
     }
 
     private boolean fresh(Path file) {
         try {
-            return Files.isRegularFile(file)
+            if (!Files.isRegularFile(file)) return false;
+            Long redo = redoBefore.get(file.getParent().getFileName().toString());
+            return (redo == null || Files.getLastModifiedTime(file).toMillis() > redo)
                     && (maxAgeMs <= 0 || Files.getLastModifiedTime(file).toMillis() > System.currentTimeMillis() - maxAgeMs);
         } catch (IOException e) {
             return false;
@@ -276,48 +325,53 @@ final class Tiles {
     }
 
     /**
-     * Copies the tile's 2×2 chunks and the 8 chunks beside them (for the one-block ring) on the main thread, loading
-     * generated ones from disk without generating any. Slots: (cx + 1) + (cz + 1) * 4 for chunk offsets -1..2.
+     * Copies the tile's 2×2 chunks and then, if any of them was generated, the 8 chunks beside them (for the one-block
+     * ring). Copying is on the main thread; chunks not in memory are read from disk in the background, and none is ever
+     * generated. Slots: (cx + 1) + (cz + 1) * 4 for chunk offsets -1..2.
      */
     private CompletableFuture<ChunkSnapshot[]> copyChunks(World world, int tx, int tz, boolean ring) {
-        CompletableFuture<ChunkSnapshot[]> result = new CompletableFuture<>();
+        ChunkSnapshot[] snaps = new ChunkSnapshot[16];
         Queue<Runnable> jobs = ring ? mainJobs : farJobs;
-        String tileKey = key(world.getName(), tx, tz);
+        return copySlots(world, tx, tz, OWN, snaps, jobs).thenCompose(v -> {
+            for (int slot : OWN) {
+                if (snaps[slot] != null) return ring ? copySlots(world, tx, tz, RING, snaps, jobs).thenApply(w -> snaps) : CompletableFuture.completedFuture(snaps);
+            }
+            nothing.add(key(world.getName(), tx, tz));
+            return CompletableFuture.completedFuture(null);
+        });
+    }
+
+    /** The tile's own chunks, and those beside them (corners are never needed). */
+    private static final int[] OWN = {5, 6, 9, 10}, RING = {1, 2, 4, 7, 8, 11, 13, 14};
+
+    /** Fills these slots; chunks that were never generated stay {@code null}. Completes on the main thread. */
+    private CompletableFuture<Void> copySlots(World world, int tx, int tz, int[] slots, ChunkSnapshot[] snaps, Queue<Runnable> jobs) {
+        CompletableFuture<Void> result = new CompletableFuture<>();
         queue(jobs, () -> {
-            ChunkSnapshot[] snaps = new ChunkSnapshot[16];
-            List<CompletableFuture<?>> waits = new ArrayList<>(12);
-            boolean any = false;
-            for (int slot = 0; slot < 16; slot++) {
-                int ox = (slot & 3) - 1, oz = (slot >> 2) - 1;
-                boolean own = ox >= 0 && ox <= 1 && oz >= 0 && oz <= 1;
-                if (!own && (!ring || (ox < 0 || ox > 1) && (oz < 0 || oz > 1))) continue; // corners are never needed
-                int cx = tx * 2 + ox, cz = tz * 2 + oz, s = slot;
+            List<CompletableFuture<?>> waits = new ArrayList<>(slots.length);
+            for (int slot : slots) {
+                int cx = tx * 2 + (slot & 3) - 1, cz = tz * 2 + (slot >> 2) - 1;
                 String ck = world.getName() + "/" + cx + "/" + cz;
                 Copy c = copies.get(ck);
                 if (c != null && c.time() > System.currentTimeMillis() - SNAPSHOT_MS) {
-                    snaps[s] = c.snapshot();
-                    any |= own;
-                    continue;
-                }
-                if (!world.isChunkGenerated(cx, cz)) continue;
-                any |= own;
-                if (world.isChunkLoaded(cx, cz)) {
-                    snaps[s] = copy(ck, world.getChunkAt(cx, cz));
-                } else {
+                    snaps[slot] = c.snapshot();
+                } else if (world.isChunkLoaded(cx, cz)) {
+                    snaps[slot] = copy(ck, world.getChunkAt(cx, cz));
+                } else if (!empty(key(world.getName(), cx >> 1, cz >> 1), world.getName(), cx >> 1, cz >> 1)) {
+                    // Not isChunkGenerated: that reads the disk on the main thread.
                     waits.add(world.getChunkAtAsync(cx, cz, false).thenAccept(chunk -> {
-                        if (chunk != null) queue(jobs, () -> snaps[s] = copy(ck, chunk));
+                        if (chunk != null) queue(jobs, () -> snaps[slot] = copy(ck, chunk));
                     }));
                 }
             }
-            if (!any) {
-                nothing.add(tileKey);
+            if (waits.isEmpty()) {
                 result.complete(null);
                 return;
             }
             CompletableFuture.allOf(waits.toArray(CompletableFuture[]::new))
                     .whenComplete((v, e) -> queue(jobs, () -> {
                         if (e != null) result.completeExceptionally(e);
-                        else result.complete(snaps);
+                        else result.complete(null);
                     }));
         });
         return result;

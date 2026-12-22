@@ -26,6 +26,7 @@ final class WebServer {
             "/", "index.html",
             "/index.html", "index.html",
             "/app.js", "app.js",
+            "/ui.js", "ui.js",
             "/worker.js", "worker.js",
             "/style.css", "style.css");
     /** Far enough for any world border (30 million blocks). */
@@ -37,18 +38,22 @@ final class WebServer {
     private final Live live;
     private final Heads heads;
     private final Markers markers;
+    private final Pins pins;
+    private final String info;
     private final Assets assets;
     private final Logger log;
     private final java.nio.file.Path custom;
 
     /** {@code custom}: a folder whose files replace the built-in page files of the same name, if present. */
-    WebServer(String bind, int port, Tiles tiles, Live live, Heads heads, Markers markers, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
+    WebServer(String bind, int port, String title, Tiles tiles, Live live, Heads heads, Markers markers, Pins pins, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
         this.assets = assets;
         this.custom = custom;
         this.tiles = tiles;
         this.live = live;
         this.heads = heads;
         this.markers = markers;
+        this.pins = pins;
+        this.info = "{\"title\":" + Live.quote(title) + ",\"players\":" + live.showsPlayers() + "}";
         this.log = log;
         AtomicInteger n = new AtomicInteger();
         threads = Executors.newFixedThreadPool(8, r -> {
@@ -86,8 +91,10 @@ final class WebServer {
             if (path.equals("/api/worlds")) json(ex, live.worlds());
             else if (path.equals("/api/changes")) changes(ex);
             else if (path.equals("/api/players")) json(ex, live.players());
+            else if (path.equals("/api/info")) json(ex, info);
+            else if (path.startsWith("/api/pins/")) json(ex, pins.json(path.substring(10)));
             else if (path.startsWith("/api/head/")) head(ex, path.substring(10));
-            else if (path.startsWith("/api/markers/")) json(ex, markers.of(java.net.URLDecoder.decode(path.substring(13), StandardCharsets.UTF_8)));
+            else if (path.startsWith("/api/markers/")) json(ex, markers.of(path.substring(13)));
             else if (path.equals("/api/atlas.png")) asset(ex, Assets.Files3::atlasPng, "image/png");
             else if (path.equals("/api/atlas.json")) asset(ex, Assets.Files3::atlasJson, "application/json");
             else if (path.equals("/api/biomes.json")) asset(ex, Assets.Files3::biomesJson, "application/json");

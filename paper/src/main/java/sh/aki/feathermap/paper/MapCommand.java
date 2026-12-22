@@ -1,0 +1,202 @@
+package sh.aki.feathermap.paper;
+
+import java.net.InetSocketAddress;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabExecutor;
+import org.bukkit.entity.Player;
+
+/** /map for players (the link, hiding, markers) and /feathermap for the server's owner. */
+final class MapCommand implements TabExecutor {
+
+    private final FeatherMapPlugin plugin;
+
+    MapCommand(FeatherMapPlugin plugin) {
+        this.plugin = plugin;
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equals("feathermap")) admin(sender, args);
+        else map(sender, args);
+        return true;
+    }
+
+    // ---- /map ----
+
+    private void map(CommandSender sender, String[] args) {
+        String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        switch (sub) {
+            case "" -> link(sender);
+            case "hide", "show" -> visible(sender, sub.equals("show"));
+            case "marker" -> marker(sender, args);
+            default -> {
+                Lang.send(sender, "map.usage");
+                if (sender.hasPermission("feathermap.marker")) sender.sendMessage(usageMarker(sender));
+            }
+        }
+    }
+
+    private void link(CommandSender sender) {
+        Player player = sender instanceof Player p ? p : null;
+        String address = address(player);
+        if (address == null) {
+            Lang.send(sender, "map.no-address");
+            return;
+        }
+        String url = address;
+        if (player != null) {
+            Location l = player.getLocation();
+            String world = URLEncoder.encode(l.getWorld().getName(), StandardCharsets.UTF_8).replace("+", "%20");
+            url += "#" + world + ":" + l.getBlockX() + "," + l.getBlockZ() + ",80,0,45";
+        }
+        Component link = player == null ? Component.text(url) : Lang.get(sender, "map.link")
+                .clickEvent(ClickEvent.openUrl(url)).hoverEvent(HoverEvent.showText(Component.text(url)));
+        Lang.send(sender, "map.open", link);
+    }
+
+    /** The page's address: the one in the settings, or else the name this player used to join, with the page's port. */
+    private String address(Player player) {
+        String set = plugin.getConfig().getString("web.address", "").trim();
+        if (!set.isEmpty()) return set.endsWith("/") ? set : set + "/";
+        InetSocketAddress joined = player == null ? null : player.getVirtualHost();
+        if (joined == null) return null;
+        String host = joined.getHostString().replaceAll("\0.*|\\.$", "");
+        if (!host.matches("[A-Za-z0-9._:-]+")) return null;
+        return "http://" + (host.contains(":") ? "[" + host + "]" : host) + ":" + plugin.getConfig().getInt("web.port", 8190) + "/";
+    }
+
+    private void visible(CommandSender sender, boolean show) {
+        if (!(sender instanceof Player player)) {
+            Lang.send(sender, "error.player-only");
+        } else if (!player.hasPermission("feathermap.hide")) {
+            Lang.send(sender, "error.permission");
+        } else if (!plugin.getConfig().getBoolean("show-players", true)) {
+            Lang.send(sender, "map.players-off");
+        } else {
+            plugin.live().show(player, show);
+            Lang.send(sender, show ? "map.shown" : "map.hidden");
+        }
+    }
+
+    private void marker(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("feathermap.marker")) {
+            Lang.send(sender, "error.permission");
+            return;
+        }
+        Pins pins = plugin.pins();
+        String sub = args.length < 2 ? "" : args[1].toLowerCase(Locale.ROOT);
+        String name = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length)).strip();
+        if (sub.equals("list")) {
+            if (pins.all().isEmpty()) {
+                Lang.send(sender, "marker.none");
+                return;
+            }
+            Lang.send(sender, "marker.list", pins.all().size());
+            for (Pins.Pin p : pins.all()) Lang.send(sender, "marker.one", p.name(), p.world(), p.x(), p.y(), p.z());
+        } else if (sub.equals("add") && !name.isEmpty()) {
+            if (!(sender instanceof Player player)) Lang.send(sender, "error.player-only");
+            else if (name.length() > Pins.MAX_NAME) Lang.send(sender, "marker.long", Pins.MAX_NAME);
+            else if (pins.find(name) != null) Lang.send(sender, "marker.exists", name);
+            else {
+                Pins.Pin p = pins.add(name, player.getLocation());
+                Lang.send(sender, "marker.added", p.name(), p.x(), p.y(), p.z());
+            }
+        } else if (sub.equals("remove") && !name.isEmpty()) {
+            Pins.Pin p = pins.find(name);
+            if (p == null) {
+                Lang.send(sender, "marker.missing", name);
+                return;
+            }
+            pins.remove(p);
+            Lang.send(sender, "marker.removed", p.name());
+        } else {
+            sender.sendMessage(usageMarker(sender));
+        }
+    }
+
+    private static Component usageMarker(CommandSender to) {
+        return Lang.get(to, "map.usage-marker");
+    }
+
+    // ---- /feathermap ----
+
+    private void admin(CommandSender sender, String[] args) {
+        switch (args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT)) {
+            case "status" -> status(sender);
+            case "reload" -> Lang.send(sender, plugin.restart() ? "admin.reloaded" : "admin.reload-failed");
+            case "pause", "resume" -> {
+                if (plugin.premaker() == null) {
+                    Lang.send(sender, "admin.ahead-off");
+                    return;
+                }
+                boolean pause = args[0].equalsIgnoreCase("pause");
+                plugin.pause(pause);
+                Lang.send(sender, pause ? "admin.paused" : "admin.resumed");
+            }
+            case "render" -> {
+                List<World> worlds = Bukkit.getWorlds();
+                if (args.length > 1) {
+                    World w = Bukkit.getWorld(args[1]);
+                    if (w == null) {
+                        Lang.send(sender, "admin.no-world", args[1]);
+                        return;
+                    }
+                    worlds = List.of(w);
+                }
+                for (World w : worlds) plugin.tiles().redo(w.getName());
+                if (plugin.premaker() != null) plugin.premaker().again();
+                Lang.send(sender, "admin.render", String.join(", ", worlds.stream().map(World::getName).toList()));
+            }
+            default -> Lang.send(sender, "admin.usage");
+        }
+    }
+
+    private void status(CommandSender sender) {
+        int port = plugin.getConfig().getInt("web.port", 8190);
+        Lang.send(sender, "admin.status", plugin.getPluginMeta().getVersion(), port);
+        if (!plugin.serving()) Lang.send(sender, "admin.status-off", port);
+        Tiles tiles = plugin.tiles();
+        Lang.send(sender, "admin.tiles", tiles.made(), tiles.msEach(), tiles.waiting());
+        Premaker ahead = plugin.premaker();
+        if (ahead == null) Lang.send(sender, "admin.ahead-off");
+        else if (ahead.paused()) Lang.send(sender, "admin.ahead-paused");
+        else Lang.send(sender, "admin.ahead", ahead.left());
+        // Adding up many small files takes a moment, so not on the main thread.
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            double mb = Math.round(tiles.bytesOnDisk() / 1e5) / 10.0;
+            Lang.send(sender, "admin.disk", mb);
+        });
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String label, String[] args) {
+        List<String> options = new ArrayList<>();
+        if (command.getName().equals("feathermap")) {
+            if (args.length == 1) options.addAll(List.of("status", "reload", "render", "pause", "resume"));
+            else if (args.length == 2 && args[0].equalsIgnoreCase("render")) Bukkit.getWorlds().forEach(w -> options.add(w.getName()));
+        } else if (args.length == 1) {
+            if (sender.hasPermission("feathermap.hide")) options.addAll(List.of("hide", "show"));
+            if (sender.hasPermission("feathermap.marker")) options.add("marker");
+        } else if (args[0].equalsIgnoreCase("marker") && sender.hasPermission("feathermap.marker")) {
+            if (args.length == 2) options.addAll(List.of("add", "remove", "list"));
+            else if (args.length == 3 && args[1].equalsIgnoreCase("remove")) plugin.pins().all().forEach(p -> options.add(p.name()));
+        }
+        String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
+        Stream<String> fit = options.stream().filter(o -> o.toLowerCase(Locale.ROOT).startsWith(typed));
+        return fit.toList();
+    }
+}

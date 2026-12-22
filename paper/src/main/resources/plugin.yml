@@ -6,9 +6,22 @@ author: AxAce67
 description: A light 3D web map.
 softdepend: [ChunkyBorder, WorldGuard, GriefPrevention]
 commands:
+  map:
+    description: Opens the web map where you are.
+    permission: feathermap.map
   feathermap:
-    description: Shows map statistics.
+    description: The map's state and settings.
     permission: feathermap.admin
 permissions:
+  feathermap.map:
+    description: /map, the link to the map
+    default: true
+  feathermap.hide:
+    description: /map hide and show, for oneself
+    default: true
+  feathermap.marker:
+    description: /map marker, named places for everyone
+    default: op
   feathermap.admin:
+    description: /feathermap
     default: op

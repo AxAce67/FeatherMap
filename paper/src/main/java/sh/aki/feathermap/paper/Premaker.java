@@ -15,6 +15,7 @@ import java.util.logging.Level;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
 
@@ -32,13 +33,13 @@ final class Premaker {
 
     private record Job(String world, int tx, int tz) {}
 
-    private record Place(String name, Path folder, World.Environment env, int spawnTx, int spawnTz) {}
+    private record Place(String name, Path folder, World.Environment env, int spawnTx, int spawnTz, Set<Long> loaded) {}
 
     private final Plugin plugin;
     private final Tiles tiles;
     private final Deque<Job> plan = new ArrayDeque<>();
     private int inFlight;
-    private boolean scanning;
+    private boolean scanning, paused;
     private long lastScan;
     private int planned;
 
@@ -48,6 +49,20 @@ final class Premaker {
         Bukkit.getScheduler().runTaskTimer(plugin, this::step, 100, 5);
     }
 
+    void pause(boolean on) {
+        paused = on;
+    }
+
+    boolean paused() {
+        return paused;
+    }
+
+    /** Looks again right away for tiles to make. */
+    void again() {
+        plan.clear();
+        lastScan = 0;
+    }
+
     /** Tiles still to be made ahead of time. */
     int left() {
         return plan.size() + inFlight;
@@ -55,7 +70,7 @@ final class Premaker {
 
     /** Main thread. */
     private void step() {
-        if (scanning) return;
+        if (scanning || paused) return;
         if (plan.isEmpty() && inFlight == 0) {
             if (System.currentTimeMillis() - lastScan > RESCAN_MS) scan();
             return;
@@ -82,14 +97,21 @@ final class Premaker {
         lastScan = System.currentTimeMillis();
         List<Place> places = new ArrayList<>();
         for (World w : Bukkit.getWorlds()) {
+            // Chunks in memory may not be in the region files yet.
+            Set<Long> loaded = new HashSet<>();
+            for (Chunk c : w.getLoadedChunks()) loaded.add(Tiles.at(c.getX() >> 1, c.getZ() >> 1));
             places.add(new Place(w.getName(), w.getWorldFolder().toPath(), w.getEnvironment(),
-                    w.getSpawnLocation().getBlockX() >> 5, w.getSpawnLocation().getBlockZ() >> 5));
+                    w.getSpawnLocation().getBlockX() >> 5, w.getSpawnLocation().getBlockZ() >> 5, loaded));
         }
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             List<Job> jobs = new ArrayList<>();
             for (Place p : places) {
                 List<Job> here = new ArrayList<>();
-                for (long t : generatedTiles(regionFolder(p))) {
+                Set<Long> land = generatedTiles(regionFolder(p));
+                if (land == null) continue; // could not be read: nothing is known about this world
+                land.addAll(p.loaded());
+                tiles.landKnown(p.name(), land);
+                for (long t : land) {
                     int tx = (int) (t >> 32), tz = (int) t;
                     if (!tiles.done(p.name(), tx, tz)) here.add(new Job(p.name(), tx, tz));
                 }
@@ -115,7 +137,7 @@ final class Premaker {
         };
     }
 
-    /** Tiles (x in the high half, z in the low half) holding at least one chunk saved in the region files. */
+    /** Tiles holding at least one chunk saved in the region files, or {@code null} if those could not be read. */
     private Set<Long> generatedTiles(Path folder) {
         Set<Long> out = new HashSet<>();
         if (!Files.isDirectory(folder)) return out;
@@ -132,11 +154,12 @@ final class Premaker {
                     int o = i * 4;
                     if ((head[o] | head[o + 1] | head[o + 2]) == 0) continue; // no chunk saved here
                     int cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
-                    out.add(((long) (cx >> 1) << 32) | ((cz >> 1) & 0xffffffffL));
+                    out.add(Tiles.at(cx >> 1, cz >> 1));
                 }
             }
         } catch (IOException e) {
             plugin.getLogger().log(Level.FINE, "Could not read the region files in " + folder, e);
+            return null;
         }
         return out;
     }

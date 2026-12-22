@@ -3,9 +3,12 @@ package sh.aki.feathermap.paper;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.metadata.MetadataValue;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.potion.PotionEffectType;
 
 /** The worlds and player positions as JSON, refreshed on the main thread each second so web threads can read them. */
@@ -15,8 +18,11 @@ final class Live {
     private volatile String players = "[]";
     private final boolean showPlayers;
     private final Heads heads;
+    /** On players who chose to stay off the map (/map hide). */
+    private final NamespacedKey off;
 
-    Live(boolean showPlayers, Heads heads) {
+    Live(Plugin plugin, boolean showPlayers, Heads heads) {
+        this.off = new NamespacedKey(plugin, "hidden");
         this.showPlayers = showPlayers;
         this.heads = heads;
     }
@@ -25,8 +31,19 @@ final class Live {
         return worlds;
     }
 
+    boolean showsPlayers() {
+        return showPlayers;
+    }
+
     String players() {
         return players;
+    }
+
+    /** Puts the player on the map or takes them off, at once. Main thread. */
+    void show(Player player, boolean on) {
+        if (on) player.getPersistentDataContainer().remove(off);
+        else player.getPersistentDataContainer().set(off, PersistentDataType.BOOLEAN, true);
+        refresh();
     }
 
     /** Main thread only. */
@@ -64,9 +81,9 @@ final class Live {
         players = p.append(']').toString();
     }
 
-    /** Spectators, invisible players and players hidden by vanish plugins stay off the map. */
-    private static boolean hidden(Player p) {
-        if (p.getGameMode() == GameMode.SPECTATOR || p.hasPotionEffect(PotionEffectType.INVISIBILITY)) return true;
+    /** Spectators, invisible players, players hidden by vanish plugins and those who chose so stay off the map. */
+    private boolean hidden(Player p) {
+        if (p.getGameMode() == GameMode.SPECTATOR || p.getPersistentDataContainer().has(off) || p.hasPotionEffect(PotionEffectType.INVISIBILITY)) return true;
         for (MetadataValue v : p.getMetadata("vanished")) {
             if (v.asBoolean()) return true;
         }

@@ -1,24 +1,38 @@
-// The map page: camera, controls, tile loading and drawing with WebGL 2. Shapes are built in worker.js.
+// The map itself: camera, controls, tile loading and drawing with WebGL 2. Shapes are built in worker.js; the panel,
+// buttons and names on the map are in ui.js.
 'use strict';
 
 const S = 32;
 const ja = (navigator.language || '').startsWith('ja');
-const T = ja
-  ? { top: '真上', tilt: '斜め', people: 'プレイヤー', nobody: 'だれもいません', loading: n => `読み込み中 ${n}`, nogl: 'このブラウザでは 3D の表示が使えません。' }
-  : { top: 'Top', tilt: 'Tilt', people: 'Players', nobody: 'No one online', loading: n => `Loading ${n}`, nogl: 'This browser cannot show the 3D map (WebGL 2 is needed).' };
+const T = ja ? {
+  world: 'ワールド', search: '名前か座標でさがす', players: 'プレイヤー', pins: '目印', places: '土地と保護範囲', show: '表示するもの',
+  region: '保護範囲', claim: '土地', border: 'ワールドの境界', nobody: 'だれもいません', none: '見つかりません', go: '座標へ移動',
+  flat: '真上から', tilt: '斜めから', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', dark: '暗い画面', light: '明るい画面',
+  panel: '一覧', follow: n => `${n} を追っています`, stop: 'やめる', copyPos: '座標をコピー', copyLink: 'リンクをコピー', copied: 'コピーしました',
+  close: '閉じる', envs: { normal: 'オーバーワールド', nether: 'ネザー', the_end: 'エンド' }, loading: n => `読み込み中 ${n}`,
+  nogl: 'このブラウザでは 3D の表示が使えません。', lost: 'サーバーにつながりません',
+} : {
+  world: 'World', search: 'Find a name or coordinates', players: 'Players', pins: 'Markers', places: 'Claims and regions', show: 'Show on the map',
+  region: 'Regions', claim: 'Claims', border: 'World border', nobody: 'No one online', none: 'Nothing found', go: 'Go to',
+  flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', dark: 'Dark', light: 'Light',
+  panel: 'List', follow: n => `Following ${n}`, stop: 'Stop', copyPos: 'Copy coordinates', copyLink: 'Copy link', copied: 'Copied',
+  close: 'Close', envs: { normal: 'Overworld', nether: 'Nether', the_end: 'The End' }, loading: n => `Loading ${n}`,
+  nogl: 'This browser cannot show the 3D map (WebGL 2 is needed).', lost: 'No answer from the server',
+};
 document.documentElement.lang = ja ? 'ja' : 'en';
 
 const $ = id => document.getElementById(id);
 const canvas = $('map');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
 const touch = matchMedia('(pointer: coarse)').matches;
-const SKY = [0.875, 0.906, 0.933];
+let SKY = [0.875, 0.906, 0.933]; // follows the light or dark page
 
 // ---- camera ----
-const cam = { x: 0, y: 64, z: 0, yaw: Math.PI * 0.75, pitch: 0.75, dist: 120 };
+const cam = { x: 0, y: 64, z: 0, yaw: 0, pitch: 0.75, dist: 120 };
 const FOV = 50 * Math.PI / 180;
 const MAX_DIST = touch ? 400 : 600;
 let worlds = [], world = null, savedPitch = 0.75;
+const layers = (() => { try { return JSON.parse(localStorage.getItem('feathermap'))?.layers ?? {}; } catch { return {}; } })(); // kind -> false when switched off
 
 // Near: full blocks. Beyond, out to the view's edge: the light far view.
 // Full blocks are worth it only while a block is a few pixels or more on screen: the farther the camera, the smaller
@@ -282,7 +296,7 @@ function schedule() {
       worker.postMessage({ type: 'drop', tx: t.tx, tz: t.tz });
     }
   }
-  $('status').textContent = inflight ? T.loading(inflight) : '';
+  showStatus();
 }
 
 function groundAt(x, z) {
@@ -290,6 +304,22 @@ function groundAt(x, z) {
   if (!t || !t.top) return null;
   const v = t.top[(Math.floor(z) - t.tz * S) * S + (Math.floor(x) - t.tx * S)];
   return v === -32768 ? null : v + 1;
+}
+
+// The ground under this point of the page: walks along the line of sight until it goes below the ground.
+function pick(px, py) {
+  const eye = eyeOffset(), n = Math.hypot(...eye), f = eye.map(v => -v / n);
+  const right = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
+  const up = [-right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1]];
+  const h = Math.tan(FOV / 2), sx = (px / canvas.clientWidth * 2 - 1) * h * canvas.clientWidth / canvas.clientHeight, sy = (1 - py / canvas.clientHeight * 2) * h;
+  const d = f.map((v, i) => v + right[i] * sx + up[i] * sy), len = Math.hypot(...d), step = Math.max(0.25, cam.dist / 400);
+  let [x, y, z] = [cam.x + eye[0], cam.y + eye[1], cam.z + eye[2]];
+  for (let gone = 0; gone < viewRadius() * 2; gone += step) {
+    x += d[0] / len * step; y += d[1] / len * step; z += d[2] / len * step;
+    const g = groundAt(x, z);
+    if (g !== null && y <= g) return { x: Math.floor(x), y: g, z: Math.floor(z) };
+  }
+  return null;
 }
 
 // ---- drawing ----
@@ -317,6 +347,7 @@ function frame(now) {
   resize();
   // Ease the camera height to the ground under it.
   const g = groundAt(cam.x, cam.z);
+  glide();
   if (g !== null && Math.abs(g - cam.y) > 0.05) { cam.y += (g - cam.y) * 0.15; needDraw = true; }
   if (!needDraw) return;
   needDraw = false;
@@ -465,7 +496,7 @@ function setupAreas() {
   gl.bindVertexArray(null);
 }
 function setAreas(list) {
-  areas = list;
+  areas = list = list.filter(a => layers[a.kind] !== false);
   const walls = [], tops = [], feet = [];
   for (const a of list) {
     const col = [(a.rgb >> 16) & 255, (a.rgb >> 8) & 255, a.rgb & 255];
@@ -494,7 +525,7 @@ async function loadAreas() {
   const w = world;
   try {
     const list = await (await fetch('api/markers/' + encodeURIComponent(w))).json();
-    if (w === world) setAreas(list);
+    if (w === world) gotAreas(list);
   } catch (e) { /* the server may be restarting */ }
 }
 function drawAreas() {
@@ -517,106 +548,30 @@ function drawAreas() {
 }
 setInterval(() => { if (world && !document.hidden) loadAreas(); }, 15000);
 
-// ---- players ----
-let players = [];
-const labels = new Map();
-async function pollPlayers() {
-  if (!document.hidden) {
-    try {
-      players = await (await fetch('api/players')).json();
-      redraw();
-      if (!$('list').hidden) showList();
-    } catch (e) { /* the server may be restarting */ }
-  }
-  setTimeout(pollPlayers, 2000);
-}
-function placeLabels() {
-  const seen = new Set();
-  for (const p of players) {
-    if (p.world !== world || !vp) continue;
-    const x = p.x - cam.x, y = p.y + 2.2 - cam.y, z = p.z - cam.z;
-    const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
-    const cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
-    const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-    if (cw <= 0) continue;
-    let el = labels.get(p.uuid);
-    if (!el) {
-      el = document.createElement('div'); el.className = 'label';
-      el.append(face(p), document.createElement('span'));
-      $('labels').append(el); labels.set(p.uuid, el);
-    }
-    el.lastChild.textContent = p.name;
-    el.style.left = ((cx / cw) * 0.5 + 0.5) * canvas.clientWidth + 'px';
-    el.style.top = (0.5 - (cy / cw) * 0.5) * canvas.clientHeight + 'px';
-    seen.add(p.uuid);
-  }
-  // Names of regions and claims near the middle of the view, when close enough to read them.
-  if (vp && cam.dist < 300) {
-    const near = areas.filter(ar => ar.label)
-      .map(ar => {
-        let x = 0, z = 0;
-        for (const [px, pz] of ar.points) { x += px; z += pz; }
-        x /= ar.points.length; z /= ar.points.length;
-        return { ar, x, z, d: Math.hypot(x - cam.x, z - cam.z) };
-      })
-      .filter(o => o.d < cam.dist * 1.5).sort((p, q) => p.d - q.d).slice(0, 20);
-    for (const { ar, x: wx, z: wz } of near) {
-      const id = 'area:' + ar.kind + ':' + ar.label + ':' + wx + ':' + wz;
-      const x = wx - cam.x, y = ar.y1 + 0.5 - cam.y, z = wz - cam.z;
-      const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
-      const cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
-      const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-      if (cw <= 0) continue;
-      let el = labels.get(id);
-      if (!el) {
-        el = document.createElement('div'); el.className = 'label area';
-        el.style.setProperty('--c', '#' + ar.rgb.toString(16).padStart(6, '0'));
-        el.textContent = ar.label;
-        $('labels').append(el); labels.set(id, el);
-      }
-      el.style.left = ((cx / cw) * 0.5 + 0.5) * canvas.clientWidth + 'px';
-      el.style.top = (0.5 - (cy / cw) * 0.5) * canvas.clientHeight + 'px';
-      seen.add(id);
-    }
-  }
-  for (const [id, el] of labels) if (!seen.has(id)) { el.remove(); labels.delete(id); }
-}
-// The player's face from the server; left out if the server has none.
-function face(p) {
-  const img = document.createElement('img');
-  img.className = 'face'; img.alt = ''; img.src = 'api/head/' + p.uuid + '.png';
-  img.onerror = () => img.remove();
-  return img;
-}
-function showList() {
-  const list = $('list');
-  list.replaceChildren();
-  const here = players.filter(p => p.world === world);
-  if (!here.length) {
-    const p = document.createElement('p'); p.textContent = T.nobody; list.append(p);
-  }
-  for (const p of here) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.append(face(p), p.name);
-    b.onclick = () => { cam.x = p.x; cam.z = p.z; cam.y = p.y; cam.dist = Math.min(cam.dist, 80); moved(); };
-    list.append(b);
-  }
-}
-
 // ---- controls ----
 const pointers = new Map();
-let gesture = null;
+let gesture = null, press = null;
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
+  if (pointers.size === 0) press = { x: e.clientX, y: e.clientY, t: performance.now() };
+  else press = null; // two fingers: not a click
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, rotate: e.button === 2 || e.ctrlKey || e.shiftKey });
   gesture = null;
 });
-canvas.addEventListener('pointerup', e => { pointers.delete(e.pointerId); gesture = null; });
+canvas.addEventListener('pointerup', e => {
+  pointers.delete(e.pointerId); gesture = null;
+  if (press && e.button === 0 && performance.now() - press.t < 500) clicked(e.clientX, e.clientY);
+  press = null;
+});
 canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); gesture = null; });
 canvas.addEventListener('pointermove', e => {
   const p = pointers.get(e.pointerId);
   if (!p) return;
+  if (press) {
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return; // a click may shake a little
+    press = null;
+  }
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   if (pointers.size === 1) {
@@ -644,6 +599,7 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 function pan(dx, dy) {
+  stopFollowing();
   const s = 2 * cam.dist * Math.tan(FOV / 2) / canvas.clientHeight;
   const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
   const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
@@ -662,6 +618,7 @@ function clampPitch(p) { return Math.min(Math.PI / 2 - 0.001, Math.max(0.12, p))
 let hashTimer = 0;
 function moved() {
   redraw();
+  showView();
   schedule();
   clearTimeout(hashTimer);
   hashTimer = setTimeout(() => {
@@ -669,29 +626,6 @@ function moved() {
     history.replaceState(null, '', `#${encodeURIComponent(world)}:${Math.round(cam.x)},${Math.round(cam.z)},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}`);
   }, 400);
 }
-
-function topButton() {
-  const flat = cam.pitch > Math.PI / 2 - 0.01;
-  $('top').textContent = flat ? T.tilt : T.top;
-  $('top').setAttribute('aria-pressed', String(flat));
-}
-$('top').onclick = () => {
-  if (cam.pitch > Math.PI / 2 - 0.01) { cam.pitch = savedPitch; }
-  else { savedPitch = cam.pitch; cam.pitch = Math.PI / 2 - 0.001; }
-  topButton();
-  moved();
-};
-$('people').textContent = T.people;
-$('people').onclick = () => {
-  const list = $('list');
-  list.hidden = !list.hidden;
-  $('people').setAttribute('aria-pressed', String(!list.hidden));
-  if (!list.hidden) showList();
-};
-$('world').onchange = () => {
-  const w = worlds.find(w => w.name === $('world').value);
-  openWorld(w, null);
-};
 
 function openWorld(w, at) {
   for (const t of tiles.values()) { free(t.solid); free(t.clear); }
@@ -703,12 +637,11 @@ function openWorld(w, at) {
   changesSince = 0;
   world = w.name;
   setAreas([]);
-  loadAreas();
+  worldOpened();
   worker.postMessage({ type: 'world', world });
   $('world').value = world;
   if (at) Object.assign(cam, at);
   else { cam.x = w.spawn[0] + 0.5; cam.y = w.spawn[1]; cam.z = w.spawn[2] + 0.5; }
-  topButton();
   moved();
 }
 
@@ -801,31 +734,3 @@ async function loadTextures() {
 }
 
 // ---- start ----
-async function start() {
-  if (!gl) { $('nogl').textContent = T.nogl; $('nogl').hidden = false; return; }
-  setupGL();
-  await loadTextures();
-  worlds = await (await fetch('api/worlds')).json();
-  for (const w of worlds) {
-    const o = document.createElement('option');
-    o.value = w.name; o.textContent = w.name;
-    $('world').append(o);
-  }
-  // #world:x,z,dist,yaw,pitch
-  let w = worlds[0], at = null;
-  const m = /^#([^:]+):(-?\d+),(-?\d+),(\d+),(-?\d+),(\d+)$/.exec(location.hash);
-  if (m) {
-    const found = worlds.find(x => x.name === decodeURIComponent(m[1]));
-    if (found) {
-      w = found;
-      const r = d => +d * Math.PI / 180;
-      at = { x: +m[2] + 0.5, z: +m[3] + 0.5, y: found.spawn[1], dist: Math.min(MAX_DIST, Math.max(6, +m[4])), yaw: r(m[5]), pitch: clampPitch(r(m[6])) };
-    }
-  }
-  openWorld(w, at);
-  requestAnimationFrame(frame);
-  pollPlayers();
-  pollChanges();
-  setInterval(schedule, 1000);
-}
-start();
