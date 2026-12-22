@@ -1,0 +1,145 @@
+<div align="center">
+
+<img src=".github/icon.png" width="96" height="96" alt="">
+
+# FeatherMap
+
+A light 3D map of your Minecraft world, in the browser
+
+[![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![Modrinth](https://img.shields.io/modrinth/dt/feathermap?logo=modrinth&label=Modrinth)](https://modrinth.com/plugin/feathermap) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
+![Minecraft](https://img.shields.io/badge/Minecraft-1.21.8%2B-62B47A) ![server](https://img.shields.io/badge/server-Paper%20%7C%20Purpur-1E88E5) ![Java](https://img.shields.io/badge/Java-21%2B-E76F00)
+
+**English** | [日本語](README.ja.md)
+
+</div>
+
+Download: [Modrinth](https://modrinth.com/plugin/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
+
+A Minecraft server plugin (Paper / Purpur) that shows your worlds as a 3D map in the browser, on computers and phones.
+The server sends only the blocks that can be seen from outside, and the browser builds the shapes. That keeps the
+server's work and the map files small.
+
+## Features
+
+- **3D map**: turn, tilt and zoom, or look straight down in 2D. Far land is drawn in less detail, so you can see a long way.
+- **Real block textures and shapes**, if you agree to download them from Mojang. Otherwise plain colours.
+- **Day and night**: follows the server's time, and torches and lamps glow at night. The time in the world is shown too.
+- **Players**: where they are, with their faces. Pick one to follow. Players can hide themselves.
+- **Markers and areas**: your own markers, the world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims.
+- **Search**: players, markers, areas and coordinates.
+- **Several servers on one page**: switch between the maps of all your servers.
+- **Changes appear by themselves** while the page is open.
+- The page and the messages are in English and Japanese, in each reader's language.
+
+Dark caves are not on the map.
+
+## Requirements
+
+- Paper 1.21.8 or newer, or a fork such as Purpur. Tested on Paper 1.21.8 so far.
+- Java 21 or newer (whatever your Paper version needs)
+- A free port for the page (8190 by default)
+- A browser with WebGL2
+
+## Getting started
+
+1. Put the jar in `plugins/` and start the server.
+2. For real textures, set `textures.accept-download: true` in `plugins/FeatherMap/config.yml` and run
+   `/feathermap reload`. By doing so you agree to download Minecraft's files from Mojang (about 30 MB, once).
+3. Open `http://<your server>:8190/`, or type `/map` in the game and click the link.
+
+The map of land that already exists is made little by little in the background. A place someone is looking at comes first.
+
+Anyone who can reach the port can see the map. Open the port only if that is what you want. Hidden worlds are not sent.
+
+## Commands
+
+| Command | Permission | |
+|---|---|---|
+| `/map` | `feathermap.map` | A link to the map where you are |
+| `/map hide`, `show` | `feathermap.hide` | Take yourself off the map, or come back |
+| `/map marker add <name>` | `feathermap.marker` | Put a marker where you stand |
+| `/map marker remove <name>`, `list` | `feathermap.marker` | Remove or list markers |
+| `/feathermap status` | `feathermap.admin` | State, map files and connected servers |
+| `/feathermap reload` | `feathermap.admin` | Read the settings again |
+| `/feathermap render [world]` | `feathermap.admin` | Make the map again, a little at a time |
+| `/feathermap pause`, `resume` | `feathermap.admin` | Pause or resume making the map ahead of time |
+
+Everyone has the first two permissions. The others default to operators.
+
+## Configuration
+
+`plugins/FeatherMap/config.yml`. Every option is explained there. The ones you are most likely to change:
+
+| Option | Default | |
+|---|---|---|
+| `web.port` | `8190` | Port of the page |
+| `web.address` | empty | The address players open, e.g. `https://map.example.com` |
+| `web.title` | `FeatherMap` | Shown at the top of the page |
+| `worlds` | all | Names, order and hidden worlds |
+| `servers` | this one | Other servers on the page (below) |
+| `folders` | the plugin's | Where the map files are kept |
+| `textures.accept-download` | `false` | Real block textures, downloaded from Mojang |
+| `render-threads` | `1` | Threads that make the map |
+| `premake` | `true` | Make the map of existing land ahead of time |
+| `refresh-minutes` | `360` | Make older parts again when looked at, to catch WorldEdit and the like |
+| `show-players` | `true` | Show players on the map |
+
+## Several servers
+
+Install FeatherMap on every server, and choose one whose page the players open. List the others in its `config.yml`:
+
+```yaml
+servers:
+  this:
+    name: Survival
+  creative:
+    address: http://10.0.0.2:8190
+    name: Creative
+```
+
+The chosen server passes the others' maps on, so the others only need to be reachable from it, not from outside.
+Spectators, invisible and vanished players stay hidden on every server.
+
+To make `/map` on the other servers open this page, set these in each of their `config.yml` files:
+
+```yaml
+web:
+  address: https://map.example.com
+  server-id: creative
+```
+
+## For other plugins
+
+Your plugin can put its shops, warps or towns on the map. Add `softdepend: [FeatherMap]` to your `plugin.yml`:
+
+```java
+FeatherMapApi map = Bukkit.getServicesManager().load(FeatherMapApi.class); // null without FeatherMap
+if (map != null) {
+    MarkerGroup shops = map.group(this, "shops", "Shops");
+    shops.put("shop-1", Marker.at(location, "Bakery").icon(Icon.SHOP).color(0x2e7d32).text("Open 10 to 18"));
+    shops.put("street", Area.box("world", 0, 0, 40, 60, 60, 90, "Market street").color(0x8e63ce));
+}
+```
+
+Nothing is saved, so add them each time your plugin is enabled. More in [docs/api.md](docs/api.md) (Japanese).
+
+## Building
+
+```bash
+./gradlew build   # compile, unit tests, paper/build/libs/FeatherMap-<version>.jar
+```
+
+| Folder | |
+|---|---|
+| `core` | Which blocks are sent and how they are packed; no server API, unit tested |
+| `paper` | The plugin: web server, reading chunks, following changes, commands |
+| `paper/src/main/resources/web` | The page |
+| `docs/設計.md` | How it works, and why (Japanese) |
+
+## License
+
+[MIT](LICENSE). The page includes Material Web, Material Symbols, Lit and tslib under
+[their own licenses](paper/src/main/resources/web/LICENSES.txt).
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. Block textures belong to
+Mojang and are not included.

@@ -1,0 +1,143 @@
+<div align="center">
+
+<img src=".github/icon.png" width="96" height="96" alt="">
+
+# FeatherMap
+
+Minecraft のワールドをブラウザで見られる、軽い 3D マップ
+
+[![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![Modrinth](https://img.shields.io/modrinth/dt/feathermap?logo=modrinth&label=Modrinth)](https://modrinth.com/plugin/feathermap) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
+![Minecraft](https://img.shields.io/badge/Minecraft-1.21.8%2B-62B47A) ![server](https://img.shields.io/badge/server-Paper%20%7C%20Purpur-1E88E5) ![Java](https://img.shields.io/badge/Java-21%2B-E76F00)
+
+[English](README.md) | **日本語**
+
+</div>
+
+ダウンロード: [Modrinth](https://modrinth.com/plugin/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
+
+Minecraft サーバー（Paper / Purpur）のワールドを、パソコンやスマホのブラウザで 3D マップとして見られるプラグインです。
+サーバーは外から見えるブロックだけを送り、形はブラウザが組み立てます。そのため、サーバーの負担も地図のファイルも小さく済みます。
+
+## できること
+
+- **3D マップ**: 回す、傾ける、拡大する。真上から見る 2D にもできます。遠くは簡単に描くので、広く見渡せます。
+- **本物のブロックの絵と形**: Mojang からのダウンロードに同意したときに使います。同意しなければ単色です。
+- **昼と夜**: サーバーの時刻に合わせて変わり、夜はたいまつやランプのまわりが光ります。ワールドの時刻も出ます。
+- **プレイヤー**: いる場所を顔つきで表示します。選ぶと追いかけます。自分を隠すこともできます。
+- **目印と範囲**: 自分で置く目印、ワールドの境界、ChunkyBorder、WorldGuard の保護範囲、GriefPrevention の土地。
+- **検索**: プレイヤー、目印、範囲、座標。
+- **複数のサーバーを 1 つのページで**: 全部のサーバーの地図を切り替えて見られます。
+- ページを開いている間、**変化が自動で反映**されます。
+- ページもメッセージも日本語と英語があり、見る人の言語に合わせます。
+
+暗い洞窟は地図に出ません。
+
+## 動作環境
+
+- Paper 1.21.8 以降（Purpur などの派生版も可）。今のところ、動作を確認したのは Paper 1.21.8 です。
+- Java 21 以降（使う Paper のバージョンが必要とするもの）
+- ページ用の空いているポート（初期設定は 8190）
+- WebGL2 が使えるブラウザ
+
+## はじめかた
+
+1. jar を `plugins/` に入れてサーバーを起動します。
+2. 本物の絵を使うには、`plugins/FeatherMap/config.yml` を `textures.accept-download: true` にして、
+   `/feathermap reload` を打ちます。これで、Minecraft のファイルを Mojang からダウンロードすること（約 30 MB、1 回だけ）に同意したことになります。
+3. `http://<サーバーのアドレス>:8190/` を開くか、ゲームで `/map` を打ってリンクを押します。
+
+すでにある土地の地図は、裏で少しずつ作られます。だれかが見ている場所が先です。
+
+ポートにつながる人は、だれでも地図を見られます。見せてよいときだけポートを開けてください。非表示にしたワールドは送りません。
+
+## コマンド
+
+| コマンド | 権限 | 内容 |
+|---|---|---|
+| `/map` | `feathermap.map` | 今いる場所の地図へのリンク |
+| `/map hide`、`show` | `feathermap.hide` | 自分を地図から隠す、また出す |
+| `/map marker add <名前>` | `feathermap.marker` | 立っている場所に目印を置く |
+| `/map marker remove <名前>`、`list` | `feathermap.marker` | 目印を消す、一覧を見る |
+| `/feathermap status` | `feathermap.admin` | 状態、地図のファイル、つながっているサーバー |
+| `/feathermap reload` | `feathermap.admin` | 設定を読み直す |
+| `/feathermap render [ワールド]` | `feathermap.admin` | 地図を少しずつ作り直す |
+| `/feathermap pause`、`resume` | `feathermap.admin` | 先に作るのを止める、再開する |
+
+はじめの 2 つの権限は全員にあります。ほかは、初期設定では OP だけです。
+
+## 設定
+
+`plugins/FeatherMap/config.yml` にあり、すべての項目に説明が付いています。よく変えるものは次のとおりです。
+
+| 項目 | 初期設定 | 内容 |
+|---|---|---|
+| `web.port` | `8190` | ページのポート |
+| `web.address` | 空 | プレイヤーが開くアドレス。例: `https://map.example.com` |
+| `web.title` | `FeatherMap` | ページの一番上に出る題名 |
+| `worlds` | 全部 | ワールドの名前、順番、非表示 |
+| `servers` | このサーバー | ページに出すほかのサーバー（下） |
+| `folders` | プラグインの中 | 地図のファイルの置き場所 |
+| `textures.accept-download` | `false` | 本物のブロックの絵を Mojang から取る |
+| `render-threads` | `1` | 地図を作るスレッドの数 |
+| `premake` | `true` | すでにある土地の地図を先に作る |
+| `refresh-minutes` | `360` | これより古い場所を、見られたときに作り直す（WorldEdit などの変化を拾うため） |
+| `show-players` | `true` | プレイヤーを地図に出す |
+
+## 複数のサーバー
+
+すべてのサーバーに FeatherMap を入れ、プレイヤーが開くページのサーバーを 1 つ決めます。その `config.yml` に、ほかのサーバーを書きます。
+
+```yaml
+servers:
+  this:
+    name: 生活サーバー
+  creative:
+    address: http://10.0.0.2:8190
+    name: クリエイティブ
+```
+
+決めたサーバーがほかの地図を中継します。ほかのサーバーは、そこからつながればよく、外に公開する必要はありません。
+観戦中、透明、姿を消しているプレイヤーは、どのサーバーでも出ません。
+
+ほかのサーバーの `/map` でもこのページを開くには、それぞれの `config.yml` に次のように書きます。
+
+```yaml
+web:
+  address: https://map.example.com
+  server-id: creative
+```
+
+## ほかのプラグインから使う
+
+店、ワープ、町などを地図に出せます。`plugin.yml` に `softdepend: [FeatherMap]` を書きます。
+
+```java
+FeatherMapApi map = Bukkit.getServicesManager().load(FeatherMapApi.class); // FeatherMap がなければ null
+if (map != null) {
+    MarkerGroup shops = map.group(this, "shops", "お店");
+    shops.put("shop-1", Marker.at(location, "パン屋").icon(Icon.SHOP).color(0x2e7d32).text("10 時から 18 時まで"));
+    shops.put("street", Area.box("world", 0, 0, 40, 60, 60, 90, "商店街").color(0x8e63ce));
+}
+```
+
+保存はしないので、プラグインが有効になるたびに足してください。詳しくは [docs/api.md](docs/api.md) にあります。
+
+## ビルド
+
+```bash
+./gradlew build   # コンパイル、単体テスト、paper/build/libs/FeatherMap-<バージョン>.jar
+```
+
+| フォルダ | 内容 |
+|---|---|
+| `core` | どのブロックをどう縮めて送るか。サーバーの API を使わず、単体テスト付き |
+| `paper` | プラグイン本体: Web サーバー、チャンクの読み取り、変化の追跡、コマンド |
+| `paper/src/main/resources/web` | ページ |
+| `docs/設計.md` | しくみと、その理由 |
+
+## ライセンス
+
+[MIT](LICENSE)。ページには Material Web、Material Symbols、Lit、tslib が入っていて、それぞれ
+[元のライセンス](paper/src/main/resources/web/LICENSES.txt)に従います。
+
+Minecraft の公式製品ではありません。Mojang や Microsoft の承認は受けておらず、関係もありません。ブロックの絵は Mojang のもので、同梱していません。
