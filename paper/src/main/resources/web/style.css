@@ -72,7 +72,9 @@ md-list-item .face, md-list-item .swatch { width: 24px; height: 24px; }
 .acts:last-child { border: 0; margin: 0; }
 .hero > svg { width: 48px; height: 48px; color: var(--soft); }
 .hero .large { width: 48px; height: 48px; margin: 4px; }
-.hero svg.large { color: #d93025; }
+.hero svg.large { color: var(--c, #d93025); }
+.hero .mark.large .i { width: 28px; height: 28px; }
+.said { padding: 0 16px 12px; white-space: pre-line; overflow-wrap: anywhere; line-height: 20px; }
 .hero .swatch.large { padding: 6px; }
 .hero .face { width: 56px; height: 56px; }
 .back { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--soft); }
@@ -143,9 +145,16 @@ md-switch { --md-switch-track-width: 44px; --md-switch-track-height: 26px; --md-
   text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px #000, 0 0 5px rgb(0 0 0 / .8);
 }
 .label .face { width: 24px; height: 24px; border-radius: 12px; border: 2px solid #fff; box-shadow: var(--low); box-sizing: content-box; }
-.label.pin .i { width: 32px; height: 32px; color: #d93025; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
+.mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--c, #d93025); color: #fff; }
+.mark .i { width: 16px; height: 16px; color: #fff; }
+.i.drop { color: var(--c, #d93025); }
+.label .mark { width: 28px; height: 28px; border: 2px solid #fff; box-shadow: var(--low); }
+.label .mark .i { width: 18px; height: 18px; }
+.label.on .mark { width: 38px; height: 38px; }
+.label.on .mark .i { width: 24px; height: 24px; }
+.label.pin > .i { width: 32px; height: 32px; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
 .label.on { font-size: 15px; z-index: 1; }
-.label.pin.on .i { width: 44px; height: 44px; }
+.label.pin.on > .i { width: 44px; height: 44px; }
 .label.block { font-size: 14px; font-variant-numeric: tabular-nums; }
 #nogl { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); padding: 24px; text-align: center; z-index: 9; }
 

@@ -751,7 +751,7 @@ function tapped(x, y, tap, now) {
     return;
   }
   lastTap = { x, y, t: now, button: tap.button };
-  if (tap.button === 0) tapTimer = setTimeout(pick, 240, x, y); // unless a second tap makes it a zoom
+  if (tap.button === 0) tapTimer = setTimeout(() => openMark(x, y) || pick(x, y), 240); // unless a second tap makes it a zoom
 }
 
 let wheelKind = TRACKPAD, wheelAt = 0;

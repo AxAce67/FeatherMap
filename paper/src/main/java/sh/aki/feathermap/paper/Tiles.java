@@ -212,6 +212,14 @@ final class Tiles {
         return !stale.contains(key) && fresh(root.resolve(world).resolve(tx + "_" + tz + ".bin"));
     }
 
+    /** Told that no chunk here is finished, as read from the world's files. */
+    void foundNothing(String world, int tx, int tz) {
+        String key = key(world, tx, tz);
+        nothing.add(key);
+        // One finished since the start may not be in the files yet.
+        if (newLand.getOrDefault(world, Set.of()).contains(at(tx, tz))) nothing.remove(key);
+    }
+
     /** How many tiles and far views are being made right now. */
     int busy() {
         return making.size() + makingFar.size();

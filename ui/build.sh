@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 WEB=../paper/src/main/resources/web
-ICONS="search close person group location_on shield layers add remove content_copy link center_focus_strong forest grid_on local_fire_department public flag fence dark_mode navigation deployed_code travel_explore location_on-fill arrow_back straighten dns"
+ICONS="search close person group location_on shield layers add remove content_copy link center_focus_strong forest grid_on local_fire_department public flag fence dark_mode navigation deployed_code travel_explore location_on-fill arrow_back straighten dns storefront-fill home-fill cyclone-fill flag-fill star-fill info-fill warning-fill castle-fill train-fill sailing-fill hardware-fill agriculture-fill celebration-fill"
 node --input-type=module -e '
   import { readFileSync, writeFileSync } from "node:fs";
   const out = {};

@@ -11,7 +11,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
+import sh.aki.feathermap.api.FeatherMapApi;
 
 /** A 3D web map: tiles of the blocks you can see, made when first looked at, drawn in the browser. */
 public final class FeatherMapPlugin extends JavaPlugin {
@@ -22,6 +24,7 @@ public final class FeatherMapPlugin extends JavaPlugin {
     private Premaker premaker;
     private Live live;
     private Pins pins;
+    private final Given given = new Given();
     private Shown shown;
     private Others others;
     private FileLock lock;
@@ -33,6 +36,7 @@ public final class FeatherMapPlugin extends JavaPlugin {
         MapCommand command = new MapCommand(this);
         getCommand("map").setExecutor(command);
         getCommand("feathermap").setExecutor(command);
+        getServer().getServicesManager().register(FeatherMapApi.class, given, this, ServicePriority.Normal);
         start();
     }
 
@@ -75,9 +79,10 @@ public final class FeatherMapPlugin extends JavaPlugin {
         live.refresh();
         Bukkit.getScheduler().runTaskTimer(this, live::refresh, 20, 20);
         getServer().getPluginManager().registerEvents(new Changes(tiles), this);
+        getServer().getPluginManager().registerEvents(given, this);
         premaker = c.getBoolean("premake", true) ? new Premaker(this, tiles, shown) : null;
         if (premaker != null) premaker.pause(paused);
-        Markers markers = new Markers(this, shown, c.getBoolean("markers.world-border", true), c.getBoolean("markers.chunkyborder", true),
+        Markers markers = new Markers(this, shown, given, c.getBoolean("markers.world-border", true), c.getBoolean("markers.chunkyborder", true),
                 c.getBoolean("markers.worldguard", true), c.getBoolean("markers.griefprevention", true));
         // After every plugin is enabled, then every 10 seconds.
         Bukkit.getScheduler().runTaskTimer(this, markers::refresh, 1, 200);
@@ -85,7 +90,7 @@ public final class FeatherMapPlugin extends JavaPlugin {
         int port = c.getInt("web.port", 8190);
         try {
             web = new WebServer(c.getString("web.bind", "0.0.0.0"), port, title,
-                    here.name().isEmpty() ? title : here.name(), shown, others, tiles, live, heads, markers, pins, assets, getLogger(), own.resolve("web"));
+                    here.name().isEmpty() ? title : here.name(), shown, others, given, tiles, live, heads, markers, pins, assets, getLogger(), own.resolve("web"));
             getLogger().info("Map ready on port " + port);
         } catch (IOException e) {
             getLogger().log(Level.SEVERE, "Could not open the map on port " + port + "; change web.port in config.yml", e);

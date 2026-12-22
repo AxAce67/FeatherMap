@@ -44,12 +44,13 @@ final class WebServer {
     private final String title, name;
     private final Shown shown;
     private final Others others;
+    private final Given given;
     private final Assets assets;
     private final Logger log;
     private final java.nio.file.Path custom;
 
     /** {@code custom}: a folder whose files replace the built-in page files of the same name, if present. */
-    WebServer(String bind, int port, String title, String name, Shown shown, Others others, Tiles tiles, Live live, Heads heads, Markers markers, Pins pins, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
+    WebServer(String bind, int port, String title, String name, Shown shown, Others others, Given given, Tiles tiles, Live live, Heads heads, Markers markers, Pins pins, Assets assets, Logger log, java.nio.file.Path custom) throws IOException {
         this.assets = assets;
         this.custom = custom;
         this.tiles = tiles;
@@ -61,6 +62,7 @@ final class WebServer {
         this.name = name;
         this.shown = shown;
         this.others = others;
+        this.given = given;
         this.log = log;
         AtomicInteger n = new AtomicInteger();
         threads = Executors.newFixedThreadPool(8, r -> {
@@ -114,9 +116,9 @@ final class WebServer {
             else if (path.equals("/api/changes")) changes(ex);
             else if (path.equals("/api/players")) json(ex, live.players());
             else if (path.equals("/api/self")) json(ex, self());
-            else if (path.equals("/api/pins")) json(ex, pins.json(null, shown));
+            else if (path.equals("/api/pins")) json(ex, allPins());
             else if (path.equals("/api/markers")) json(ex, markers.all());
-            else if (path.startsWith("/api/pins/")) json(ex, pins.json(path.substring(10), shown));
+            else if (path.startsWith("/api/pins/")) json(ex, pinsIn(path.substring(10)));
             else if (path.startsWith("/api/head/")) head(ex, path.substring(10));
             else if (path.startsWith("/api/markers/")) json(ex, markers.of(path.substring(13)));
             else if (path.equals("/api/icon.png")) asset(ex, icon(), "image/png");
@@ -136,7 +138,18 @@ final class WebServer {
 
     /** This server as the page's list has it: also what another server's page asks for. */
     private String self() {
-        return "{\"name\":" + Live.quote(name) + ",\"players\":" + live.showsPlayers() + ",\"worlds\":" + live.worlds() + ",\"people\":" + live.players() + "}";
+        return "{\"name\":" + Live.quote(name) + ",\"players\":" + live.showsPlayers() + ",\"groups\":" + given.names() + ",\"worlds\":" + live.worlds() + ",\"people\":" + live.players() + "}";
+    }
+
+    private String pinsIn(String world) {
+        String own = pins.json(world, shown);
+        return shown.hidden(world) ? own : Given.join(own, given.markers(world));
+    }
+
+    private String allPins() {
+        String out = pins.json(null, shown);
+        for (String world : live.names()) out = Given.join(out, given.markers(world));
+        return out;
     }
 
     /** /s/&lt;server&gt;/api/...: answered by that server. */

@@ -25,17 +25,23 @@ import org.bukkit.plugin.Plugin;
  */
 final class Markers {
 
-    record Area(String kind, String label, List<double[]> points, int y0, int y1, int rgb) {}
+    record Area(String kind, String label, List<double[]> points, int y0, int y1, int rgb, String text) {
+        Area(String kind, String label, List<double[]> points, int y0, int y1, int rgb) {
+            this(kind, label, points, y0, y1, rgb, "");
+        }
+    }
 
     private final Plugin plugin;
     private final Shown shown;
+    private final Given given;
     private final boolean border, chunkyBorder, worldGuard, griefPrevention;
     private volatile Map<String, String> json = Map.of();
     private final java.util.Set<String> failed = new java.util.HashSet<>();
 
-    Markers(Plugin plugin, Shown shown, boolean border, boolean chunkyBorder, boolean worldGuard, boolean griefPrevention) {
+    Markers(Plugin plugin, Shown shown, Given given, boolean border, boolean chunkyBorder, boolean worldGuard, boolean griefPrevention) {
         this.plugin = plugin;
         this.shown = shown;
+        this.given = given;
         this.border = border;
         this.chunkyBorder = chunkyBorder;
         this.worldGuard = worldGuard;
@@ -44,14 +50,14 @@ final class Markers {
 
     /** The areas of this world as a JSON array. Any thread. */
     String of(String world) {
-        return shown.hidden(world) ? "[]" : json.getOrDefault(world, "[]");
+        return shown.hidden(world) ? "[]" : Given.join(json.getOrDefault(world, "[]"), given.areas(world));
     }
 
     /** The areas of every world on the map, by the world's name. Any thread. */
     String all() {
         StringBuilder b = new StringBuilder("{");
-        json.forEach((world, areas) -> {
-            if (!shown.hidden(world)) b.append(b.length() > 1 ? "," : "").append(Live.quote(world)).append(':').append(areas);
+        json.keySet().forEach(world -> {
+            if (!shown.hidden(world)) b.append(b.length() > 1 ? "," : "").append(Live.quote(world)).append(':').append(of(world));
         });
         return b.append('}').toString();
     }
@@ -201,20 +207,22 @@ final class Markers {
     }
 
     private static String toJson(List<Area> areas) {
-        StringBuilder b = new StringBuilder("[");
-        for (Area a : areas) {
-            if (b.length() > 1) b.append(',');
-            b.append("{\"kind\":").append(Live.quote(a.kind()))
-                    .append(",\"label\":").append(Live.quote(a.label()))
-                    .append(",\"y0\":").append(a.y0()).append(",\"y1\":").append(a.y1())
-                    .append(",\"rgb\":").append(a.rgb()).append(",\"points\":[");
-            for (int i = 0; i < a.points().size(); i++) {
-                double[] p = a.points().get(i);
-                if (i > 0) b.append(',');
-                b.append('[').append(Math.round(p[0] * 10) / 10.0).append(',').append(Math.round(p[1] * 10) / 10.0).append(']');
-            }
-            b.append("]}");
+        return Given.join("[]", areas.stream().map(Markers::toJson).toList());
+    }
+
+    static String toJson(Area a) {
+        StringBuilder b = new StringBuilder();
+        b.append("{\"kind\":").append(Live.quote(a.kind()))
+                .append(",\"label\":").append(Live.quote(a.label()))
+                .append(",\"y0\":").append(a.y0()).append(",\"y1\":").append(a.y1())
+                .append(",\"rgb\":").append(a.rgb()).append(",\"points\":[");
+        for (int i = 0; i < a.points().size(); i++) {
+            double[] p = a.points().get(i);
+            if (i > 0) b.append(',');
+            b.append('[').append(Math.round(p[0] * 10) / 10.0).append(',').append(Math.round(p[1] * 10) / 10.0).append(']');
         }
-        return b.append(']').toString();
+        b.append(']');
+        if (!a.text().isEmpty()) b.append(",\"text\":").append(Live.quote(a.text()));
+        return b.append('}').toString();
     }
 }

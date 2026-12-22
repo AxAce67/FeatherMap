@@ -36,6 +36,16 @@ function face(p) {
   return img;
 }
 const middle = a => a.points.reduce((m, [x, z]) => [m[0] + x / a.points.length, m[1] + z / a.points.length], [0, 0]);
+// Markers as other plugins may give them: a picture in a coloured circle; without one, the red pin.
+const MARKS = { shop: 'storefront', home: 'home', warp: 'cyclone', flag: 'flag', star: 'star', info: 'info', warning: 'warning', castle: 'castle', train: 'train', boat: 'sailing', mine: 'hardware', farm: 'agriculture', event: 'celebration' };
+function markOf(p) {
+  const e = MARKS[p.icon] ? el('span', 'mark', icon(MARKS[p.icon] + '-fill')) : icon('location_on-fill');
+  if (!MARKS[p.icon]) e.classList.add('drop');
+  if (p.rgb !== undefined) e.style.setProperty('--c', hex(p.rgb));
+  return e;
+}
+/** What sort of marker or area it is: one of the built-in ones, or the name its plugin gave the group. */
+const sortOf = (kind, id = server) => T[kind] ?? serverOf(id)?.groups?.find(g => g.id === kind)?.name ?? '';
 const baseOf = id => id === 'this' ? '' : `s/${id}/`;
 const serverOf = id => servers.find(s => s.id === id);
 const isHere = o => o.server === server && o.world === world;
@@ -242,13 +252,13 @@ const matches = (text, find) => text.toLowerCase().includes(find);
 const playerRows = find => players.filter(p => matches(p.name, find)).map(p => item(face(p), p.name,
   { below: whereabouts(p), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => choosePlayer(p)));
 function pinRows(find) {
-  const w = worlds.find(w => w.name === world), all = pins.map(p => ({ ...p, icon: 'location_on' }));
-  if (w) all.unshift({ label: T.spawn, x: w.spawn[0], y: w.spawn[1], z: w.spawn[2], icon: 'flag' });
-  return all.filter(p => matches(p.label, find)).map(p => item(icon(p.icon), p.label, { end: `${p.x}, ${p.z}` }, () => choosePin(p)));
+  const w = worlds.find(w => w.name === world), all = [...pins];
+  if (w) all.unshift({ label: T.spawn, x: w.spawn[0], y: w.spawn[1], z: w.spawn[2], spawn: true });
+  return all.filter(p => matches(p.label, find)).map(p => item(p.spawn ? icon('flag') : markOf(p), p.label, { below: p.group && sortOf(p.group), end: `${p.x}, ${p.z}` }, () => choosePin(p)));
 }
 const areaRows = find => allAreas.filter(a => a.label && a.kind !== 'border' && matches(a.label, find)).slice(0, 200).map(a => {
   const [x, z] = middle(a).map(Math.floor);
-  return item(swatch(hex(a.rgb)), a.label, { below: T[a.kind] ?? '', end: `${x}, ${z}` }, () => chooseArea(a));
+  return item(swatch(hex(a.rgb)), a.label, { below: sortOf(a.kind), end: `${x}, ${z}` }, () => chooseArea(a));
 });
 
 // Markers and areas of every world and server, for the search; asked for when the search is opened.
@@ -266,7 +276,7 @@ async function lookEverywhere() {
   hints();
 }
 const elsewhereRows = find => everywhere.filter(o => !isHere(o) && matches(o.label, find)).slice(0, 30).map(o =>
-  item(o.points ? swatch(hex(o.rgb)) : icon('location_on'), o.label, { below: whereabouts(o) }, async () => {
+  item(o.points ? swatch(hex(o.rgb)) : markOf(o), o.label, { below: [sortOf(o.points ? o.kind : o.group ?? 'pin', o.server), whereabouts(o)].join(' · ') }, async () => {
     if (!await goTo(o.server, o.world, null)) return;
     if (o.points) { gotAreas([o]); chooseArea(o); } else choosePin(o); // the rest of the areas follow in a moment
   }));
@@ -378,7 +388,7 @@ function open(what, block = null) {
   show('place');
 }
 function choosePin(p) {
-  open({ kind: 'pin', label: p.label, x: p.x, y: p.y, z: p.z });
+  open({ kind: 'pin', label: p.label, x: p.x, y: p.y, z: p.z, icon: p.icon, rgb: p.rgb, text: p.text, group: p.group });
   fly(p.x + 0.5, p.z + 0.5, Math.min(cam.dist, 100), p.y);
   ask({ x: p.x, y: p.y - 1, z: p.z, down: true }); // what one stands on there
 }
@@ -395,6 +405,21 @@ function seeArea(a) {
   const xs = a.points.map(p => p[0]), zs = a.points.map(p => p[1]), x = (Math.min(...xs) + Math.max(...xs)) / 2, z = (Math.min(...zs) + Math.max(...zs)) / 2;
   const wide = Math.max(...a.points.map(p => Math.hypot(p[0] - x, p[1] - z))), room = Math.min(1, canvas.clientWidth / canvas.clientHeight);
   fly(x, z, Math.min(MAX_DIST, Math.max(40, wide * 2.8 / room)));
+}
+/** Opens the marker or player whose name or picture was pressed on the map. */
+function openMark(x, y) {
+  let best = null, far = Infinity;
+  for (const e of labels.values()) {
+    if (!e.press) continue;
+    const r = e.getBoundingClientRect();
+    if (x < r.left - 4 || x > r.right + 4 || y < r.top - 4 || y > r.bottom + 4) continue;
+    const d = Math.hypot(x - (r.left + r.right) / 2, y - (r.top + r.bottom) / 2);
+    if (d < far) { best = e; far = d; }
+  }
+  if (!best) return false;
+  layerBox(false);
+  best.press();
+  return true;
 }
 function choosePlayer(p) {
   open({ kind: 'player', label: p.name, uuid: p.uuid });
@@ -444,6 +469,7 @@ function card() {
   const act = (id, text, onclick) => el('label', '', iconButton(id, text, onclick, 'md-filled-tonal-icon-button'), text);
   const top = (title, more, picture) => el('div', 'hero', el('div', '', el('h1', '', title), ...(more ? [el('p', '', more)] : [])), ...(picture ? [picture] : []), iconButton('close', T.close, () => show(null)));
   const xyz = o => el('dl', 'xyz', ...Object.entries(o).filter(([, v]) => v !== null && v !== undefined).map(([n, v]) => el('div', '', el('dt', '', n.toUpperCase()), el('dd', '', String(v)))));
+  const said = text => text ? [el('p', 'said', text)] : [];
   const parts = [];
   if (cameFrom) {
     const b = el('button', 'back', icon('arrow_back'), chips[cameFrom][1]), to = cameFrom;
@@ -455,7 +481,7 @@ function card() {
     const xs = at.points.map(p => p[0]), zs = at.points.map(p => p[1]), a = [Math.min(...xs), Math.min(...zs)].map(Math.round), b = [Math.max(...xs), Math.max(...zs)].map(Math.round);
     const x = Math.floor((a[0] + b[0]) / 2), z = Math.floor((a[1] + b[1]) / 2);
     const mark = swatch(hex(at.rgb)); mark.classList.add('large');
-    parts.push(top(at.label, T[at.kind], mark), xyz({ x, z }),
+    parts.push(top(at.label, sortOf(at.kind), mark), ...said(at.text), xyz({ x, z }),
       el('div', 'acts', act('content_copy', T.copyPos, () => copy(`${x} ${z}`)), act('link', T.copyLink, () => copy(link())), act('center_focus_strong', T.whole, () => seeArea(at))),
       list([item(icon('straighten'), T.blocks(`${b[0] - a[0]} × ${b[1] - a[1]}`), { below: T.size }), item(icon('grid_on'), `${a.join(', ')} → ${b.join(', ')}`, { below: T.span })]));
     return parts;
@@ -472,13 +498,13 @@ function card() {
   const fact = (start, text, below) => facts.push(item(start, text, { below }));
   const place = chosen?.kind === 'pin' ? chosen : b, title = spot?.name ? nameOf('blocks', spot.name) : spot?.buried ? T.buried : T.block;
   if (chosen?.kind === 'pin') {
-    const pin = icon('location_on-fill'); pin.classList.add('large');
-    parts.push(top(chosen.label, T.pin, pin));
+    const pin = markOf(chosen); pin.classList.add('large');
+    parts.push(top(chosen.label, sortOf(chosen.group ?? 'pin'), pin), ...said(chosen.text));
     if (spot?.name) { const s = picture ?? icon('deployed_code'); fact(s, title, T.here); }
   } else parts.push(top(spot ? title : chosen.label, spot?.name, picture));
   if (chosen?.none) facts.push(item(icon('public'), T.empty, {}));
   if (spot?.biome) fact(icon('forest'), nameOf('biomes', spot.biome), T.biome);
-  for (const a of allAreas) if (a.label && a.kind !== 'border' && inside(a, b.x + 0.5, b.z + 0.5)) facts.push(item(swatch(hex(a.rgb)), a.label, { below: T[a.kind] }, () => chooseArea(a)));
+  for (const a of allAreas) if (a.label && a.kind !== 'border' && inside(a, b.x + 0.5, b.z + 0.5)) facts.push(item(swatch(hex(a.rgb)), a.label, { below: sortOf(a.kind) }, () => chooseArea(a)));
   if (env === 'normal') fact(icon('local_fire_department'), `${Math.floor(b.x / 8)}, ${Math.floor(b.z / 8)}`, T.inNether);
   if (env === 'nether') fact(icon('public'), `${b.x * 8}, ${b.z * 8}`, T.inWorld);
   fact(icon('grid_on'), `${b.x >> 4}, ${b.z >> 4}`, T.chunk);
@@ -540,7 +566,8 @@ function layerBox(open) {
     s.addEventListener('change', () => { change(s.selected); keep(); });
     return el('label', 'set', icon(id), el('span', '', text), s);
   };
-  const kinds = [['players', 'person', servers.some(s => s.players)], ['pins', 'location_on', true], ...[['region', 'shield'], ['claim', 'fence'], ['border', 'public']].map(([k, i]) => [k, i, allAreas.some(a => a.kind === k)])];
+  const kinds = [['players', 'person', servers.some(s => s.players)], ['pins', 'location_on', true], ...[['region', 'shield'], ['claim', 'fence'], ['border', 'public']].map(([k, i]) => [k, i, allAreas.some(a => a.kind === k)]),
+    ...(serverOf(server)?.groups ?? []).map(g => [g.id, pins.some(p => p.group === g.id) ? 'location_on' : 'fence', pins.some(p => p.group === g.id) || allAreas.some(a => a.kind === g.id)])];
   $('layerbox').replaceChildren(el('h2', '', T.worlds),
     el('div', 'worlds', ...worlds.map(w => {
       const c = el('canvas'), b = el('button', '', c, worldName(w));
@@ -550,7 +577,7 @@ function layerBox(open) {
       return b;
     })),
     el('h2', '', T.shown),
-    ...kinds.filter(k => k[2]).map(([k, i]) => setting(i, T[k], layers[k] !== false, on => { layers[k] = on; setAreas(allAreas); })),
+    ...kinds.filter(k => k[2]).map(([k, i]) => setting(i, sortOf(k), layers[k] !== false, on => { layers[k] = on; setAreas(allAreas); redraw(); })),
     setting('dark_mode', T.dark, saved.theme === 'dark', on => { saved.theme = on ? 'dark' : 'light'; theme(); }));
 }
 // ---- the servers, when there is more than one ----
@@ -670,10 +697,11 @@ function placeLabels() {
   if (cam.dist < 300) {
     for (const [a, x, z] of near(areas.filter(a => a.label), middle, 20)) put(`area:${a.kind}:${a.label}:${x}:${z}`, x, a.y1, z, () => el('div', 'label area', a.label));
   }
-  const pinLabel = (p, on) => () => el('div', 'label pin' + (on ? ' on' : ''), p.label, icon('location_on-fill'));
-  if (chosen?.kind === 'pin') put(`chosen:${chosen.label}:${chosen.x}:${chosen.z}`, chosen.x + 0.5, chosen.y + 1, chosen.z + 0.5, pinLabel(chosen, true));
-  if (layers.pins !== false) for (const [p] of near(pins.filter(p => chosen?.kind !== 'pin' || p.label !== chosen.label || p.x !== chosen.x || p.z !== chosen.z), p => [p.x, p.z], 50)) put(`pin:${p.label}:${p.x}:${p.z}`, p.x + 0.5, p.y + 1, p.z + 0.5, pinLabel(p));
-  if (layers.players !== false) for (const p of players) if (isHere(p)) put(p.uuid, p.x, p.y + 2, p.z, () => el('div', 'label player', p.name, face(p)));
+  const pinLabel = (p, on) => () => Object.assign(el('div', 'label pin' + (on ? ' on' : ''), p.label, markOf(p)), { press: on ? null : () => choosePin(p) });
+  const look = p => `${p.label}:${p.x}:${p.y}:${p.z}:${p.icon}:${p.rgb}:${p.text}`;
+  if (chosen?.kind === 'pin') put(`chosen:${look(chosen)}`, chosen.x + 0.5, chosen.y + 1, chosen.z + 0.5, pinLabel(chosen, true));
+  for (const [p] of near(pins.filter(p => layers[p.group ?? 'pins'] !== false && (chosen?.kind !== 'pin' || p.label !== chosen.label || p.x !== chosen.x || p.z !== chosen.z)), p => [p.x, p.z], 50)) put(`pin:${look(p)}`, p.x + 0.5, p.y + 1, p.z + 0.5, pinLabel(p));
+  if (layers.players !== false) for (const p of players) if (isHere(p)) put(p.uuid, p.x, p.y + 2, p.z, () => Object.assign(el('div', 'label player', p.name, face(p)), { press: () => { const now = players.find(o => o.uuid === p.uuid); if (now) choosePlayer(now); } }));
   if (spot && chosen?.kind !== 'pin') put(`block:${spot.x}:${spot.y}:${spot.z}`, spot.x + 0.5, spot.y + 1, spot.z + 0.5, () => el('div', 'label block', `${spot.x}, ${spot.y}, ${spot.z}`));
   for (const [id, e] of labels) if (!seen.has(id)) { e.remove(); labels.delete(id); }
 }

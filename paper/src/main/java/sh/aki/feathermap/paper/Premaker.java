@@ -109,13 +109,25 @@ final class Premaker {
             List<Job> jobs = new ArrayList<>();
             for (Place p : places) {
                 List<Job> here = new ArrayList<>();
-                Set<Long> land = generatedTiles(regionFolder(p));
+                Path folder = regionFolder(p);
+                Set<Long> land = generatedTiles(folder);
                 if (land == null) continue; // could not be read: nothing is known about this world
                 land.addAll(p.loaded());
                 tiles.landKnown(p.name(), land);
                 for (long t : land) {
                     int tx = (int) (t >> 32), tz = (int) t;
                     if (!tiles.done(p.name(), tx, tz)) here.add(new Job(p.name(), tx, tz));
+                }
+                // Around the explored land lie chunks that were only begun. One region file after another.
+                here.sort(Comparator.comparingInt((Job j) -> j.tx() >> 4).thenComparingInt(j -> j.tz() >> 4));
+                try (Regions regions = new Regions(folder)) {
+                    here.removeIf(j -> {
+                        if (p.loaded().contains(Tiles.at(j.tx(), j.tz())) || !regions.unfinished(j.tx(), j.tz())) return false;
+                        tiles.foundNothing(j.world(), j.tx(), j.tz());
+                        return true;
+                    });
+                } catch (IOException e) {
+                    plugin.getLogger().log(Level.FINE, "Could not close a region file in " + folder, e);
                 }
                 here.sort(Comparator.comparingLong(j -> (long) (j.tx() - p.spawnTx()) * (j.tx() - p.spawnTx())
                         + (long) (j.tz() - p.spawnTz()) * (j.tz() - p.spawnTz())));

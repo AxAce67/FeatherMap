@@ -16,6 +16,7 @@ final class Live {
 
     private volatile String worlds = "[]";
     private final Shown shown;
+    private volatile java.util.List<String> names = java.util.List.of();
     private volatile String players = "[]";
     private final boolean showPlayers;
     private final Heads heads;
@@ -31,6 +32,11 @@ final class Live {
 
     String worlds() {
         return worlds;
+    }
+
+    /** The worlds on the map. */
+    java.util.List<String> names() {
+        return names;
     }
 
     boolean showsPlayers() {
@@ -64,6 +70,7 @@ final class Live {
                     .append(s.getBlockZ()).append("]}");
         }
         worlds = w.append(']').toString();
+        names = shown.list().stream().map(World::getName).toList();
 
         StringBuilder p = new StringBuilder("[");
         if (showPlayers) {
