@@ -1,8 +1,14 @@
+![A village by day](https://cdn.modrinth.com/data/zhLXXkSH/images/7474ef313efa48b9f6de30121f72d42434e2b7db.jpg)
+
 See your Minecraft world as a 3D map in the browser. Turn it, tilt it, zoom in on a village or look across the whole land, on a computer or a phone. Nobody has to install anything to look at it.
 
 The server only sends the blocks that can be seen from outside, and the browser builds the picture. That keeps the work for your server and the files on its disk small.
 
 ## Features
+
+![Torches and lamps glow at night](https://cdn.modrinth.com/data/zhLXXkSH/images/a79514811fbc591d5906aab781fca8f96d6c1f76.jpg)
+
+![The Nether, without its roof](https://cdn.modrinth.com/data/zhLXXkSH/images/581f02a108771b2a580eea6e108bb7184adf0b14.jpg)
 
 - **3D and 2D**: move around freely, or look straight down. Far land is drawn in less detail, so you can see a long way
 - **Real block textures and shapes**: stairs, fences, chests, beds, signs, flowers and flowing water look like in the game
