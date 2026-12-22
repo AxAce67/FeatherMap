@@ -10,7 +10,9 @@ const small = matchMedia('(max-width: 700px)');
 
 let players = [], pins = [], allAreas = [], info = { title: 'FeatherMap', players: true };
 let following = null, spot = null, flight = null, offline = false;
-let view = null; // what the panel shows: 'players', 'pins', 'areas', 'block', or null when it is closed
+let view = null; // what the panel shows: 'players', 'pins', 'areas', 'place' (one block, marker, area or player), or null
+// What was chosen by name or coordinates: { kind: 'pin' | 'coords' | 'area' | 'player', label, ... }; null for a clicked block.
+let chosen = null, cameFrom = null;
 
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
 const hex = rgb => '#' + rgb.toString(16).padStart(6, '0');
@@ -38,13 +40,28 @@ const worldName = w => /^world(_nether|_the_end)?$/.test(w.name) ? T.envs[w.env]
 
 // ---- moving the camera ----
 /** Glides to a place; far places are jumped to, since the land between would have to load. */
-function fly(x, z, dist = cam.dist) {
+function fly(x, z, dist = cam.dist, y) {
   stopFollowing();
   zooming = coast = null; stretch = 1;
+  if (small.matches && view !== 'place') show(null);
+  landing = true; landAt = { x, z, y };
+  const by = besidePanel(dist);
+  x += by[0]; z += by[1];
   if (Math.hypot(x - cam.x, z - cam.z) > 400) { Object.assign(cam, { x, z, dist }); moved(); }
   else flight = { from: { x: cam.x, z: cam.z, dist: cam.dist, yaw: cam.yaw, pitch: cam.pitch }, to: { x, z, dist, yaw: cam.yaw, pitch: cam.pitch }, start: performance.now() };
-  if (small.matches && view !== 'block') show(null);
   redraw();
+}
+/** How far the camera stands off a place, so the place is in the middle of what the panel leaves free. */
+function besidePanel(dist = cam.dist) {
+  if ($('panel').hidden) return [0, 0];
+  const { x, z, dist: was } = cam, h = canvas.clientHeight;
+  cam.dist = dist;
+  // On phones half the page: the sheet may still grow to that when the block is known.
+  if (small.matches) shift(0, (h / 2 + 110) / 2 - h / 2);
+  else shift(($('left').offsetLeft + $('panel').offsetWidth) / 2, 0);
+  const by = [cam.x - x, cam.z - z];
+  Object.assign(cam, { x, z, dist: was });
+  return by;
 }
 function turn(yaw, pitch) {
   zooming = coast = null;
@@ -61,8 +78,10 @@ function glide() {
     moved();
   } else if (following) {
     const p = players.find(p => p.uuid === following);
-    if (p && p.world === world && Math.hypot(p.x - cam.x, p.z - cam.z) > 0.05) {
-      cam.x += (p.x - cam.x) * 0.08; cam.z += (p.z - cam.z) * 0.08;
+    const by = besidePanel(), dx = p ? p.x + by[0] - cam.x : 0, dz = p ? p.z + by[1] - cam.z : 0;
+    if (p) landAt = { x: p.x, y: p.y, z: p.z };
+    if (p && p.world === world && Math.hypot(dx, dz) > 0.05) {
+      cam.x += dx * 0.08; cam.z += dz * 0.08;
       moved();
     }
   }
@@ -86,7 +105,7 @@ function stopFollowing() {
 let snackTimer = 0;
 function snack(text) {
   clearTimeout(snackTimer);
-  const who = following && players.find(p => p.uuid === following);
+  const who = following && chosen?.uuid !== following && players.find(p => p.uuid === following);
   const [words, button] = $('snack').children;
   words.textContent = text ?? (who ? T.follow(who.name) : '');
   button.textContent = T.stop; button.hidden = !!text || !who;
@@ -191,15 +210,15 @@ const list = rows => el('md-list', '', ...rows);
 const swatch = c => { const i = el('span', 'swatch'); i.style.setProperty('--c', c); return i; };
 const matches = (text, find) => text.toLowerCase().includes(find);
 const playerRows = find => players.filter(p => matches(p.name, find)).map(p => item(face(p), p.name,
-  { below: p.world === world ? '' : worldName(worlds.find(w => w.name === p.world) ?? { name: p.world }), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => follow(p)));
+  { below: p.world === world ? '' : worldName(worlds.find(w => w.name === p.world) ?? { name: p.world }), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => choosePlayer(p)));
 function pinRows(find) {
   const w = worlds.find(w => w.name === world), all = pins.map(p => ({ ...p, icon: 'location_on' }));
-  if (w) all.unshift({ label: T.spawn, x: w.spawn[0], z: w.spawn[2], icon: 'flag' });
-  return all.filter(p => matches(p.label, find)).map(p => item(icon(p.icon), p.label, { end: `${p.x}, ${p.z}` }, () => fly(p.x + 0.5, p.z + 0.5, Math.min(cam.dist, 100))));
+  if (w) all.unshift({ label: T.spawn, x: w.spawn[0], y: w.spawn[1], z: w.spawn[2], icon: 'flag' });
+  return all.filter(p => matches(p.label, find)).map(p => item(icon(p.icon), p.label, { end: `${p.x}, ${p.z}` }, () => choosePin(p)));
 }
 const areaRows = find => allAreas.filter(a => a.label && a.kind !== 'border' && matches(a.label, find)).slice(0, 200).map(a => {
-  const [x, z] = middle(a).map(Math.floor), wide = Math.max(...a.points.map(p => Math.hypot(p[0] - x, p[1] - z)));
-  return item(swatch(hex(a.rgb)), a.label, { below: T[a.kind] ?? '', end: `${x}, ${z}` }, () => fly(x + 0.5, z + 0.5, Math.min(MAX_DIST, Math.max(60, wide * 3))));
+  const [x, z] = middle(a).map(Math.floor);
+  return item(swatch(hex(a.rgb)), a.label, { below: T[a.kind] ?? '', end: `${x}, ${z}` }, () => chooseArea(a));
 });
 
 // ---- search ----
@@ -207,8 +226,9 @@ $('lens').append(icon('search'));
 $('clear').append(icon('close')); name($('clear'), T.clear);
 let hintsDrawn = '';
 function hints(open = !$('hints').hidden) {
-  const text = $('search').value.trim(), find = text.toLowerCase();
-  $('clear').hidden = !text;
+  // The name of what is chosen stands in the box; it is not a search of its own.
+  const typed = $('search').value.trim(), text = typed === chosen?.label ? '' : typed, find = text.toLowerCase();
+  $('clear').hidden = !typed;
   $('hints').hidden = !open;
   $('search').setAttribute('aria-expanded', String(open));
   const now = JSON.stringify([open, find, world, players.map(p => p.name), pins, allAreas.length]);
@@ -219,22 +239,22 @@ function hints(open = !$('hints').hidden) {
   let rows;
   if (n) {
     const x = n[0], z = n.at(-1), far = Math.max(Math.abs(x), Math.abs(z)) > 3e7;
-    rows = far ? [] : [item(icon('travel_explore'), T.goTo(x, z), {}, () => fly(x + 0.5, z + 0.5))];
+    rows = far ? [] : [item(icon('travel_explore'), T.goTo(x, z), {}, () => chooseCoords(x, n.length > 2 ? n[1] : null, z))];
   } else {
     rows = [...playerRows(find), ...pinRows(find), ...(find ? areaRows(find) : [])].slice(0, find ? 30 : 6);
   }
   $('hints').replaceChildren(...(rows.length ? [list(rows)] : [el('p', '', T.nothing)]), ...(text ? [] : [el('p', '', T.hint)]));
 }
-$('search').onfocus = () => { layerBox(false); hints(true); };
+$('search').onfocus = () => { layerBox(false); $('search').select(); hints(true); };
 $('search').oninput = () => hints(true);
 $('search').onkeydown = e => { if (e.key === 'ArrowDown') { e.preventDefault(); $('hints').querySelector('md-list-item')?.focus(); } };
 $('find').onsubmit = e => { e.preventDefault(); hints(true); $('hints').querySelector('md-list-item')?.click(); };
 $('hints').onclick = e => { if (e.target.closest('md-list-item')) endSearch(); };
 $('box').addEventListener('focusout', e => { if (!$('box').contains(e.relatedTarget)) hints(false); });
-$('clear').onclick = () => { $('search').value = ''; $('search').focus(); hints(true); };
+$('clear').onclick = () => { if (chosen) { stopFollowing(); show(null); } $('search').value = ''; $('search').focus(); hints(true); };
 // A press inside the suggestions keeps the focus there, so they are still open when it ends.
 $('hints').addEventListener('mousedown', e => e.preventDefault());
-function endSearch() { $('search').value = ''; hints(false); document.activeElement?.blur(); }
+function endSearch() { $('search').value = chosen?.label ?? ''; hints(false); document.activeElement?.blur(); }
 
 // ---- the panel: a list, or the chosen block ----
 const chips = { players: ['group', T.players], pins: ['location_on', T.pins], areas: ['fence', T.areas] };
@@ -245,7 +265,7 @@ for (const id in chips) {
   $('chips').append(c);
 }
 function show(what) {
-  if (what !== 'block' && spot) { spot = null; frameBlock(null); }
+  if (what !== 'place') { spot = null; choose(null); cameFrom = null; asked = null; if (areaLines) frameBlock(null); }
   view = what;
   $('panel').classList.remove('tall');
   layerBox(false);
@@ -262,12 +282,12 @@ function draw(top) {
   hints();
   // Only when something changed, so a list being scrolled or pressed is not replaced under the pointer.
   const now = view && JSON.stringify([view, world, view === 'players' ? players.map(p => [p.uuid, p.world, Math.floor(p.x), Math.floor(p.z)]) : view === 'pins' ? pins
-    : view === 'areas' ? allAreas.map(a => [a.kind, a.label, a.points[0]]) : [spot, allAreas.length, Object.keys(names).length, !!atlasFaces]]);
+    : view === 'areas' ? allAreas.map(a => [a.kind, a.label, a.points[0]]) : [spot, chosen, cameFrom, following, chosen?.kind === 'player' && players.find(p => p.uuid === chosen.uuid), allAreas.length, Object.keys(names).length, !!atlasFaces]]);
   if (now === drawn) return;
   drawn = now;
   if (!view) return;
   const at = top ? 0 : $('content').scrollTop;
-  if (view === 'block') $('content').replaceChildren(...blockCard());
+  if (view === 'place') $('content').replaceChildren(...card());
   else {
     const rows = { players: playerRows, pins: pinRows, areas: areaRows }[view]('');
     $('content').replaceChildren(el('div', 'title', el('h1', '', chips[view][1]), iconButton('close', T.close, () => show(null))),
@@ -281,14 +301,74 @@ const words = id => id.replace(/^\w+:/, '').split(/[_/]/).map(w => w[0].toUpperC
 const nameOf = (kind, id) => names[kind]?.[id] ?? words(id);
 function picked(hit) {
   layerBox(false);
-  if (!hit || (spot && hit.x === spot.x && hit.y === spot.y && hit.z === spot.z)) { if (view === 'block' || small.matches) show(null); return; }
+  if (!hit || (spot && !chosen && hit.x === spot.x && hit.y === spot.y && hit.z === spot.z)) { if (view === 'place' || small.matches) show(null); return; }
   showSpot(hit);
 }
+// ---- choosing by name or coordinates ----
+const areaId = a => a.kind + a.label + a.points[0];
+const isChosen = a => chosen?.kind === 'area' && chosen.id === areaId(a);
+function choose(what) {
+  const redo = chosen?.kind === 'area' || what?.kind === 'area';
+  chosen = what;
+  $('search').value = what?.label ?? '';
+  if (redo) setAreas(allAreas); // the chosen area stands out
+  hints();
+}
+/** Opens the panel for it; from a list there is a way back. */
+function open(what, block = null) {
+  stopFollowing();
+  if (view !== 'place') cameFrom = view;
+  spot = block; asked = null; frameBlock(block);
+  choose(what);
+  show('place');
+}
+function choosePin(p) {
+  open({ kind: 'pin', label: p.label, x: p.x, y: p.y, z: p.z });
+  fly(p.x + 0.5, p.z + 0.5, Math.min(cam.dist, 100), p.y);
+  ask({ x: p.x, y: p.y - 1, z: p.z, down: true }); // what one stands on there
+}
+function chooseCoords(x, y, z) {
+  open({ kind: 'coords', label: (y === null ? [x, z] : [x, y, z]).join(', '), x, y, z });
+  fly(x + 0.5, z + 0.5, Math.min(cam.dist, 100), y ?? undefined);
+  ask(y === null ? { x, y: 1e6, z, down: true } : { x, y, z });
+}
+function chooseArea(a) {
+  open({ kind: 'area', label: a.label, id: areaId(a) });
+  seeArea(a);
+}
+function seeArea(a) {
+  const xs = a.points.map(p => p[0]), zs = a.points.map(p => p[1]), x = (Math.min(...xs) + Math.max(...xs)) / 2, z = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const wide = Math.max(...a.points.map(p => Math.hypot(p[0] - x, p[1] - z))), room = Math.min(1, canvas.clientWidth / canvas.clientHeight);
+  fly(x, z, Math.min(MAX_DIST, Math.max(40, wide * 2.8 / room)));
+}
+function choosePlayer(p) {
+  open({ kind: 'player', label: p.name, uuid: p.uuid });
+  follow(p);
+}
+
+// Which block is at a place: asked of the worker, again when the land there has loaded.
+let asked = null, askId = 0;
+function ask(place) { asked = place; askAgain(); }
+function askAgain() { if (asked) worker.postMessage({ type: 'at', id: ++askId, ...asked }); }
+function tileCame(tx, tz, none) {
+  if (!asked || Math.floor(asked.x / S) !== tx || Math.floor(asked.z / S) !== tz) return;
+  if (none) found(askId, { none: true }); else askAgain();
+}
+function found(id, hit) {
+  if (id !== askId || !asked || !hit) return;
+  asked = null;
+  if (hit.none) { if (chosen) chosen.none = true; }
+  else {
+    spot = hit; frameBlock(hit);
+    if (landAt && chosen?.kind === 'coords') { landAt.y = hit.y + 1; landing = true; redraw(); }
+  }
+  draw();
+}
+
 function showSpot(b) {
-  spot = b;
-  show('block');
-  frameBlock(b);
+  open(null, b);
   uncover();
+  if (!b.name) ask({ x: b.x, y: b.y, z: b.z }); // from a link, which has only the place
 }
 /** Moves the map when the panel covers the chosen block. */
 function uncover() {
@@ -303,23 +383,55 @@ function uncover() {
   flight = { from: { x, z }, to, start: performance.now() };
   redraw();
 }
-function blockCard() {
-  const b = spot, picture = b.name && blockPicture(b), env = worlds.find(w => w.name === world)?.env, facts = [];
+/** Everything about what is chosen. */
+function card() {
+  const at = chosen?.kind === 'area' ? allAreas.find(isChosen) : chosen?.kind === 'player' ? players.find(p => p.uuid === chosen.uuid) : null;
+  const act = (id, text, onclick) => el('label', '', iconButton(id, text, onclick, 'md-filled-tonal-icon-button'), text);
+  const top = (title, more, picture) => el('div', 'hero', el('div', '', el('h1', '', title), ...(more ? [el('p', '', more)] : [])), ...(picture ? [picture] : []), iconButton('close', T.close, () => show(null)));
+  const xyz = o => el('dl', 'xyz', ...Object.entries(o).filter(([, v]) => v !== null && v !== undefined).map(([n, v]) => el('div', '', el('dt', '', n.toUpperCase()), el('dd', '', String(v)))));
+  const parts = [];
+  if (cameFrom) {
+    const b = el('button', 'back', icon('arrow_back'), chips[cameFrom][1]), to = cameFrom;
+    b.type = 'button'; b.onclick = () => show(to);
+    parts.push(b);
+  }
+  if (chosen?.kind === 'area') {
+    if (!at) return [top(chosen.label), el('p', 'note', T.nothing)];
+    const xs = at.points.map(p => p[0]), zs = at.points.map(p => p[1]), a = [Math.min(...xs), Math.min(...zs)].map(Math.round), b = [Math.max(...xs), Math.max(...zs)].map(Math.round);
+    const x = Math.floor((a[0] + b[0]) / 2), z = Math.floor((a[1] + b[1]) / 2);
+    const mark = swatch(hex(at.rgb)); mark.classList.add('large');
+    parts.push(top(at.label, T[at.kind], mark), xyz({ x, z }),
+      el('div', 'acts', act('content_copy', T.copyPos, () => copy(`${x} ${z}`)), act('link', T.copyLink, () => copy(link())), act('center_focus_strong', T.whole, () => seeArea(at))),
+      list([item(icon('straighten'), T.blocks(`${b[0] - a[0]} × ${b[1] - a[1]}`), { below: T.size }), item(icon('grid_on'), `${a.join(', ')} → ${b.join(', ')}`, { below: T.span })]));
+    return parts;
+  }
+  if (chosen?.kind === 'player') {
+    if (!at) return [top(chosen.label, T.player)];
+    const p = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+    parts.push(top(at.name, worldName(worlds.find(w => w.name === at.world) ?? { name: at.world }), face(at)), xyz(p),
+      el('div', 'acts', act('content_copy', T.copyPos, () => copy(`${p.x} ${p.y} ${p.z}`)),
+        following === at.uuid ? act('close', T.unchase, stopFollowing) : act('center_focus_strong', T.chase, () => follow(at))));
+    return parts;
+  }
+  const b = spot ?? chosen, picture = spot?.name && blockPicture(spot), env = worlds.find(w => w.name === world)?.env, facts = [];
   const fact = (start, text, below) => facts.push(item(start, text, { below }));
-  if (b.biome) fact(icon('forest'), nameOf('biomes', b.biome), T.biome);
-  for (const a of allAreas) if (a.label && a.kind !== 'border' && inside(a, b.x + 0.5, b.z + 0.5)) fact(swatch(hex(a.rgb)), a.label, T[a.kind]);
+  const place = chosen?.kind === 'pin' ? chosen : b, title = spot?.name ? nameOf('blocks', spot.name) : spot?.buried ? T.buried : T.block;
+  if (chosen?.kind === 'pin') {
+    const pin = icon('location_on-fill'); pin.classList.add('large');
+    parts.push(top(chosen.label, T.pin, pin));
+    if (spot?.name) { const s = picture ?? icon('deployed_code'); fact(s, title, T.here); }
+  } else parts.push(top(spot ? title : chosen.label, spot?.name, picture));
+  if (chosen?.none) facts.push(item(icon('public'), T.empty, {}));
+  if (spot?.biome) fact(icon('forest'), nameOf('biomes', spot.biome), T.biome);
+  for (const a of allAreas) if (a.label && a.kind !== 'border' && inside(a, b.x + 0.5, b.z + 0.5)) facts.push(item(swatch(hex(a.rgb)), a.label, { below: T[a.kind] }, () => chooseArea(a)));
   if (env === 'normal') fact(icon('local_fire_department'), `${Math.floor(b.x / 8)}, ${Math.floor(b.z / 8)}`, T.inNether);
   if (env === 'nether') fact(icon('public'), `${b.x * 8}, ${b.z * 8}`, T.inWorld);
   fact(icon('grid_on'), `${b.x >> 4}, ${b.z >> 4}`, T.chunk);
-  const act = (id, text, onclick) => el('label', '', iconButton(id, text, onclick, 'md-filled-tonal-icon-button'), text);
-  return [
-    el('div', 'hero', el('div', '', el('h1', '', b.name ? nameOf('blocks', b.name) : T.block), ...(b.name ? [el('p', '', b.name)] : [])),
-      ...(picture ? [picture] : []), iconButton('close', T.close, () => show(null))),
-    el('dl', 'xyz', ...['x', 'y', 'z'].map(n => el('div', '', el('dt', '', n.toUpperCase()), el('dd', '', String(b[n]))))),
-    el('div', 'acts', act('content_copy', T.copyPos, () => copy(`${b.x} ${b.y} ${b.z}`)), act('link', T.copyLink, () => copy(link())),
-      act('center_focus_strong', T.closer, () => fly(b.x + 0.5, b.z + 0.5, Math.min(cam.dist, 40)))),
-    list(facts),
-  ];
+  parts.push(xyz({ x: place.x, y: place.y, z: place.z }),
+    el('div', 'acts', act('content_copy', T.copyPos, () => copy([place.x, place.y, place.z].filter(v => v !== null).join(' '))), act('link', T.copyLink, () => copy(link())),
+      act('center_focus_strong', T.closer, () => fly(b.x + 0.5, b.z + 0.5, Math.min(cam.dist, 40), place.y ?? undefined))),
+    list(facts));
+  return parts;
 }
 /** Whether the outline goes around this place. */
 function inside(a, x, z) {
@@ -330,10 +442,10 @@ function inside(a, x, z) {
   });
   return odd;
 }
-/** A link to this view and the chosen block. */
+/** A link to this view, with the chosen block if there is one. */
 function link() {
-  const deg = r => Math.round(r * 180 / Math.PI);
-  return `${location.origin}${location.pathname}#${encodeURIComponent(world)}:${spot.x},${spot.z},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}@${spot.x},${spot.y},${spot.z}`;
+  const deg = r => Math.round(r * 180 / Math.PI), at = spot ?? { x: Math.floor(cam.x), z: Math.floor(cam.z) };
+  return `${location.origin}${location.pathname}#${encodeURIComponent(world)}:${at.x},${at.z},${Math.round(cam.dist)},${deg(cam.yaw)},${deg(cam.pitch)}${spot ? `@${spot.x},${spot.y},${spot.z}` : ''}`;
 }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); }
@@ -426,7 +538,7 @@ async function loadPins() {
 }
 function worldOpened() {
   allAreas = []; pins = []; flight = null;
-  if (view === 'block') show(null);
+  if (view === 'place' && chosen?.kind !== 'player') show(null);
   paintWorld($('layers').firstElementChild, worlds.find(w => w.name === world)?.env);
   loadAreas(); loadPins(); draw();
 }
@@ -438,7 +550,8 @@ async function pollPlayers() {
       offline = false;
       const p = following && players.find(p => p.uuid === following);
       if (following && !p) stopFollowing();
-      else if (p && p.world !== world) follow(p);
+      if (chosen?.kind === 'player' && !players.some(p => p.uuid === chosen.uuid)) show(null);
+      if (p && p.world !== world) follow(p);
       redraw(); draw();
     } catch { offline = true; }
     showStatus();
@@ -471,9 +584,11 @@ function placeLabels() {
   if (cam.dist < 300) {
     for (const [a, x, z] of near(areas.filter(a => a.label), middle, 20)) put(`area:${a.kind}:${a.label}:${x}:${z}`, x, a.y1, z, () => el('div', 'label area', a.label));
   }
-  if (layers.pins !== false) for (const [p] of near(pins, p => [p.x, p.z], 50)) put(`pin:${p.label}:${p.x}:${p.z}`, p.x + 0.5, p.y + 1, p.z + 0.5, () => el('div', 'label pin', p.label, icon('location_on-fill')));
+  const pinLabel = (p, on) => () => el('div', 'label pin' + (on ? ' on' : ''), p.label, icon('location_on-fill'));
+  if (chosen?.kind === 'pin') put(`chosen:${chosen.label}:${chosen.x}:${chosen.z}`, chosen.x + 0.5, chosen.y + 1, chosen.z + 0.5, pinLabel(chosen, true));
+  if (layers.pins !== false) for (const [p] of near(pins.filter(p => chosen?.kind !== 'pin' || p.label !== chosen.label || p.x !== chosen.x || p.z !== chosen.z), p => [p.x, p.z], 50)) put(`pin:${p.label}:${p.x}:${p.z}`, p.x + 0.5, p.y + 1, p.z + 0.5, pinLabel(p));
   if (layers.players !== false) for (const p of players) if (p.world === world) put(p.uuid, p.x, p.y + 2, p.z, () => el('div', 'label player', p.name, face(p)));
-  if (spot) put(`block:${spot.x}:${spot.y}:${spot.z}`, spot.x + 0.5, spot.y + 1, spot.z + 0.5, () => el('div', 'label block', `${spot.x}, ${spot.y}, ${spot.z}`));
+  if (spot && chosen?.kind !== 'pin') put(`block:${spot.x}:${spot.y}:${spot.z}`, spot.x + 0.5, spot.y + 1, spot.z + 0.5, () => el('div', 'label block', `${spot.x}, ${spot.y}, ${spot.z}`));
   for (const [id, e] of labels) if (!seen.has(id)) { e.remove(); labels.delete(id); }
 }
 

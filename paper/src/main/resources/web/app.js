@@ -11,7 +11,7 @@ const T = ja ? {
   layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
   flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', close: '閉じる',
   follow: n => `${n} を追っています`, stop: 'やめる',
-  block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', closer: '近づく', copied: 'コピーしました',
+  block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', closer: '近づく', whole: '全体を見る', chase: '追いかける', here: 'ここのブロック', size: '広さ', span: '範囲', empty: 'まだ作られていない場所です', player: 'プレイヤー', pin: '目印', unchase: '追うのをやめる', buried: '地中', copied: 'コピーしました',
   biome: 'バイオーム', chunk: 'チャンク', inNether: 'ネザーでの座標', inWorld: '地上での座標', blocks: n => `${n} ブロック`,
   envs: { normal: 'オーバーワールド', nether: 'ネザー', the_end: 'エンド' }, loading: n => `読み込み中 ${n}`,
   nogl: 'このブラウザでは 3D の表示が使えません。', lost: 'サーバーにつながりません',
@@ -22,7 +22,7 @@ const T = ja ? {
   layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
   flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
   follow: n => `Following ${n}`, stop: 'Stop',
-  block: 'Block', copyPos: 'Copy place', copyLink: 'Copy link', closer: 'Closer', copied: 'Copied',
+  block: 'Block', copyPos: 'Copy place', copyLink: 'Copy link', closer: 'Closer', whole: 'See all of it', chase: 'Follow', here: 'The block here', size: 'Size', span: 'From and to', empty: 'Nothing has been generated here yet', player: 'Player', pin: 'Marker', unchase: 'Stop following', buried: 'Underground', copied: 'Copied',
   biome: 'Biome', chunk: 'Chunk', inNether: 'In the Nether', inWorld: 'In the Overworld', blocks: n => `${n} blocks`,
   envs: { normal: 'Overworld', nether: 'Nether', the_end: 'The End' }, loading: n => `Loading ${n}`,
   nogl: 'This browser cannot show the 3D map (WebGL 2 is needed).', lost: 'No answer from the server',
@@ -202,6 +202,7 @@ worker.onmessage = e => {
     if (m.hover) { if (m.id === hoverId) hovered(m.hit); } else if (m.id === pickId) picked(m.hit);
     return;
   }
+  if (m.type === 'found') { found(m.id, m.hit); return; }
   if (m.type === 'fardone') {
     farInflight--;
     const got = new Set((m.got || []).map(([x, z]) => key(x, z)));
@@ -242,6 +243,7 @@ worker.onmessage = e => {
   }
   schedule();
   redraw();
+  if (m.type !== 'failed') tileCame(m.tx, m.tz, m.type === 'empty');
 };
 
 const farTiles = new Map(); // "tx,tz" -> { tx, tz, state, solid, base, yLo, yHi, retry }
@@ -548,7 +550,7 @@ function setAreas(list) {
     const col = [(a.rgb >> 16) & 255, (a.rgb >> 8) & 255, a.rgb & 255];
     a.points.forEach(([x0, z0], i) => {
       const [x1, z1] = a.points[(i + 1) % a.points.length];
-      const wall = (x, y, z) => walls.push([x, y, z, 0, 0, 0, 0, ...col, 40]);
+      const wall = (x, y, z) => walls.push([x, y, z, 0, 0, 0, 0, ...col, isChosen(a) ? 100 : 40]);
       wall(x0, a.y0, z0); wall(x1, a.y0, z1); wall(x1, a.y1, z1); wall(x0, a.y0, z0); wall(x1, a.y1, z1); wall(x0, a.y1, z0);
       for (const [into, y, alpha] of [[tops, a.y1, 235], [feet, a.y0, 130]]) {
         line(into, [x0, y, z0], [x1, y, z1], col, alpha);
@@ -773,8 +775,9 @@ addEventListener('blur', () => keysDown.clear());
  * moved by hand, that place is found again along the line of sight instead, so nothing on the page moves by itself.
  */
 let landing = true, wasHeld = false;
+let landAt = null; // the place whose ground counts, when it is not in the middle of the page: { x, z, y if known }
 function standOnGround() {
-  if (held() || keysDown.size) { landing = false; wasHeld = true; }
+  if (held() || keysDown.size) { landing = false; landAt = null; wasHeld = true; }
   else if (flight || following) landing = true;
   else if (wasHeld) {
     wasHeld = false;
@@ -786,7 +789,7 @@ function standOnGround() {
     }
   }
   if (landing) {
-    const g = groundAt(cam.x, cam.z);
+    const g = landAt?.y ?? groundAt((landAt ?? cam).x, (landAt ?? cam).z);
     if (g !== null && Math.abs(g - cam.y) > 0.05) { cam.y += (g - cam.y) * 0.15; needDraw = true; }
     else if (g !== null && !flight && !following) landing = false;
   }
@@ -821,8 +824,8 @@ function steer(now) {
   }
 }
 
-function pan(dx, dy) {
-  stopFollowing();
+function pan(dx, dy) { stopFollowing(); shift(dx, dy); }
+function shift(dx, dy) {
   const s = 2 * cam.dist * Math.tan(FOV / 2) / canvas.clientHeight;
   const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
   const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
@@ -858,7 +861,7 @@ function openWorld(w, at) {
   worker.postMessage({ type: 'world', world });
   if (at) Object.assign(cam, at);
   else { cam.x = w.spawn[0] + 0.5; cam.y = w.spawn[1]; cam.z = w.spawn[2] + 0.5; }
-  landing = true; stretch = 1;
+  landing = true; landAt = null; stretch = 1;
   moved();
 }
 

@@ -69,6 +69,15 @@ md-list-item .face, md-list-item .swatch { width: 24px; height: 24px; }
 .hero > div { flex: 1; min-width: 0; padding-right: 8px; }
 .hero h1 { font-size: 22px; line-height: 28px; font-weight: 400; }
 .hero p { color: var(--soft); overflow-wrap: anywhere; }
+.acts:last-child { border: 0; margin: 0; }
+.hero > svg { width: 48px; height: 48px; color: var(--soft); }
+.hero .large { width: 48px; height: 48px; margin: 4px; }
+.hero svg.large { color: #d93025; }
+.hero .swatch.large { padding: 6px; }
+.hero .face { width: 56px; height: 56px; }
+.back { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--soft); }
+.back:hover { background: var(--hover); }
+md-list-item canvas { width: 24px; height: 24px; }
 .hero canvas { width: 64px; height: 64px; flex: none; }
 .xyz { display: flex; gap: 20px; padding: 12px 16px 4px; font-size: 24px; line-height: 32px; font-variant-numeric: tabular-nums; }
 .xyz div { display: flex; align-items: baseline; gap: 6px; }
@@ -129,6 +138,8 @@ md-switch { --md-switch-track-width: 44px; --md-switch-track-height: 26px; --md-
 }
 .label .face { width: 24px; height: 24px; border-radius: 12px; border: 2px solid #fff; box-shadow: var(--low); box-sizing: content-box; }
 .label.pin .i { width: 32px; height: 32px; color: #d93025; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
+.label.on { font-size: 15px; z-index: 1; }
+.label.pin.on .i { width: 44px; height: 44px; }
 .label.block { font-size: 14px; font-variant-numeric: tabular-nums; }
 #nogl { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); padding: 24px; text-align: center; z-index: 9; }
 

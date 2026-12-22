@@ -39,6 +39,7 @@ onmessage = e => {
     });
   }
   else if (m.type === 'pick') postMessage({ type: 'picked', world, id: m.id, hover: m.hover, hit: pickBlock(m.eye, m.dir, m.max) });
+  else if (m.type === 'at') postMessage({ type: 'found', world, id: m.id, hit: blockIn(m) });
   else if (m.type === 'drop') { tiles.delete(key(m.tx, m.tz)); pending.delete(key(m.tx, m.tz)); }
 };
 
@@ -321,6 +322,21 @@ function pickBlock(eye, dir, max) {
     t = next[i]; next[i] += per[i]; at[i] += step[i];
   }
   return null;
+}
+/** The block at x, y, z, or with `down` the first one from there downward; null while its tile is not here. */
+function blockIn({ x, y, z, down }) {
+  const tx = Math.floor(x / S), tz = Math.floor(z / S), t = tiles.get(key(tx, tz));
+  if (!t) return null;
+  const c = (z - tz * S) * S + x - tx * S, biome = t.biomeNames[t.biome[c]];
+  const kind = h => h > t.yHi || h < t.yLo ? undefined : t.kinds[t.cells[(h - t.yLo) * S * S + c] - 1];
+  if (t.lo[c] === -Infinity) return { none: true };
+  if (down) {
+    y = Math.min(y, t.yHi);
+    while (y >= t.lo[c] && !kind(y)) y--;
+  }
+  const k = kind(y);
+  if (!k || k.hidden) return y < t.lo[c] || k ? { x, y, z, biome, buried: true } : { x, y, z, biome, name: 'minecraft:air' };
+  return { x, y, z, name: k.name, biome, cube: k.full || k.water || k.shape === LEAVES || k.shape === CLEAR };
 }
 function blockAt([x, y, z], eye, dir) {
   const tx = Math.floor(x / S), tz = Math.floor(z / S), lx = x - tx * S, lz = z - tz * S, t = tiles.get(key(tx, tz));
