@@ -98,13 +98,13 @@ md-filter-chip .i { width: 18px; height: 18px; }
 #layers { position: absolute; left: 12px; bottom: 28px; width: 64px; height: 64px; border-radius: 12px; border: 2px solid var(--paper); box-shadow: var(--low); overflow: hidden; z-index: 2; }
 #layers canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 #layers span { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 0 3px; color: #fff; font-size: 11px; line-height: 14px; font-weight: 500; background: linear-gradient(transparent, rgb(0 0 0 / .65)); }
-#servers { position: absolute; left: 12px; bottom: 100px; max-width: 220px; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--paper); box-shadow: var(--low); overflow: hidden; font-weight: 500; z-index: 2; }
+#servers { position: absolute; left: 12px; bottom: 28px; max-width: 220px; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--paper); box-shadow: var(--low); overflow: hidden; font-weight: 500; z-index: 2; }
 #servers span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #servers .i { flex: none; color: var(--accent); }
 #layerbox .server { width: 40px; height: 40px; border-radius: 8px; image-rendering: pixelated; }
 #layerbox .now { --md-list-item-label-text-color: var(--accent); --md-list-item-label-text-weight: 500; }
 #layerbox { position: absolute; left: 88px; bottom: 28px; width: 320px; max-height: calc(100% - 100px); overflow: auto; background: var(--paper); border-radius: 16px; box-shadow: var(--high); padding: 12px 0 8px; z-index: 4; }
-@media (min-width: 701px) { #layerbox[data-of="servers"] { left: 12px; bottom: 148px; max-height: calc(100% - 220px); } }
+@media (min-width: 701px) { .many #layers, .many #layerbox { bottom: 76px; } .many #layerbox { max-height: calc(100% - 148px); } #layerbox[data-of="servers"] { left: 12px; } }
 #layerbox h2 { padding: 4px 16px 8px; font-size: 14px; font-weight: 500; }
 .worlds { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px 4px; padding: 0 12px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .worlds button { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--soft); overflow-wrap: anywhere; }
@@ -160,8 +160,9 @@ md-switch { --md-switch-track-width: 44px; --md-switch-track-height: 26px; --md-
   #grip { display: grid; place-items: center; height: 24px; flex: none; touch-action: none; }
   #grip::before { content: ""; width: 32px; height: 4px; border-radius: 2px; background: #9a9a9a; }
   .hero { padding-top: 0; }
-  #servers { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  #servers { bottom: calc(20px + env(safe-area-inset-bottom)); }
   #layers { bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .many #layers { bottom: calc(68px + env(safe-area-inset-bottom)); }
   #layerbox { left: 0; right: 0; bottom: 0; width: auto; border-radius: 28px 28px 0 0; padding: 20px 0 calc(12px + env(safe-area-inset-bottom)); }
   #tools { bottom: calc(36px + env(safe-area-inset-bottom)); }
   .sheet #tools, .sheet #layers, .sheet #servers, .sheet #foot { display: none; }

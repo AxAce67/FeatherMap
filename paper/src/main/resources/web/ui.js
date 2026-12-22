@@ -559,6 +559,7 @@ $('servers').onclick = () => { if (small.matches) show(null); serverBox($('layer
 function showServer() {
   const s = serverOf(server);
   $('servers').hidden = servers.length < 2;
+  document.body.classList.toggle('many', servers.length > 1);
   $('servers').children[1].textContent = s?.name ?? '';
   name($('servers'), `${T.servers}: ${s?.name ?? ''}`);
 }
