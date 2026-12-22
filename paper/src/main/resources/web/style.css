@@ -10,6 +10,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); }
+body { display: flex; }
+main { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 button, select, input { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
@@ -17,62 +19,84 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 [hidden] { display: none !important; }
 
-#panel, #tools, #chip, #spot, footer { position: fixed; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
-
-/* The panel: world, search, and what is on the map. */
-#panel { top: 12px; left: 12px; width: 272px; max-height: calc(100% - 68px); display: flex; flex-direction: column; }
-#panel header { display: flex; align-items: center; height: 40px; flex: none; }
-#fold { flex: 1; min-width: 0; height: 100%; padding: 0 12px; display: flex; align-items: center; gap: 6px; text-align: left; }
-#fold strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#fold svg { color: var(--soft); }
-#panel:not(.closed) #fold svg { transform: rotate(180deg); }
-#theme { height: 100%; padding: 0 12px; color: var(--soft); font-size: 12px; }
-#theme:hover { color: var(--ink); }
-#body { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
-#panel.closed #body { display: none; }
-#world, #search { height: 32px; margin: 10px 12px 0; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); flex: none; }
-#search { margin-top: 8px; }
+/* The sidebar: world, search, and tabs. */
+aside { width: 320px; flex: none; display: flex; flex-direction: column; background: var(--paper); border-right: 1px solid var(--line); }
+.closed aside { display: none; }
+aside header { height: 56px; flex: none; display: flex; align-items: center; padding: 0 8px 0 16px; }
+#title { flex: 1; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#shut, #spotclose { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 4px; color: var(--soft); }
+#shut:hover, #spotclose:hover { background: var(--hover); color: var(--ink); }
+#pickers { display: grid; gap: 8px; padding: 0 16px 12px; }
+#world, #search { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); }
 #search::placeholder { color: var(--soft); }
-#list { overflow: auto; margin-top: 10px; overscroll-behavior: contain; }
-.sect { border-top: 1px solid var(--line); }
-.sect > button { width: 100%; height: 34px; padding: 0 12px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.sect > button b { font-weight: 400; color: var(--soft); margin-right: auto; font-variant-numeric: tabular-nums; }
-.sect > button svg { color: var(--soft); }
-.sect.open > button svg { transform: rotate(180deg); }
-.sect ul { list-style: none; margin: 0; padding: 0 0 6px; }
-.row { width: 100%; min-height: 30px; padding: 3px 12px; display: flex; align-items: center; gap: 8px; text-align: left; }
-.row:hover, .sect > button:hover, .row.on { background: var(--hover); }
+#tabs { display: flex; padding: 0 8px; border-bottom: 1px solid var(--line); flex: none; }
+#tabs button { height: 40px; padding: 0 8px; color: var(--soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+#tabs button:hover { color: var(--ink); }
+#tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-color: var(--accent); }
+#tabs b { font-weight: 400; color: var(--soft); margin-left: 5px; }
+#list { flex: 1; overflow: auto; padding-bottom: 16px; overscroll-behavior: contain; }
+#list h2 { margin: 0; padding: 16px 16px 6px; font-size: 12px; font-weight: 600; color: var(--soft); }
+#list section:first-child > .row:first-child { margin-top: 8px; }
+#list p { margin: 0; padding: 16px; color: var(--soft); }
+.row { width: 100%; min-height: 36px; padding: 4px 16px; display: flex; align-items: center; gap: 10px; text-align: left; }
+.row:hover, .row.on { background: var(--hover); }
 .row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row small { margin-left: auto; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row small { margin-left: auto; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row.on small { color: var(--accent); }
-.row i { width: 10px; height: 10px; border: 2px solid var(--c); flex: none; margin: 0 4px; }
+.row i { width: 12px; height: 12px; border: 2px solid var(--c); flex: none; margin: 0 3px; }
 label.row { cursor: pointer; }
-.row input { margin: 0 2px; accent-color: var(--accent); }
-.empty { margin: 0; padding: 4px 12px 8px; color: var(--soft); }
+.row input { margin: 0 0 0 auto; width: 16px; height: 16px; accent-color: var(--accent); }
+.choice { display: flex; margin: 2px 16px; border: 1px solid var(--line); border-radius: 4px; }
+.choice button { flex: 1; height: 34px; color: var(--soft); }
+.choice button + button { border-left: 1px solid var(--line); }
+.choice button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: var(--hover); }
 
-#tools { top: 12px; right: 12px; width: 40px; display: flex; flex-direction: column; }
-#tools button { height: 40px; display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+/* On the map. */
+#menu, #coords, #tools, #chip, #spot { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
+#bar { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 8px; }
+#menu { display: none; width: 44px; height: 44px; place-items: center; }
+.closed #menu { display: grid; }
+#coords { display: flex; height: 44px; overflow: hidden; }
+#coords label { display: flex; align-items: center; padding-left: 12px; color: var(--soft); font-weight: 600; cursor: text; }
+#coords label + label { border-left: 1px solid var(--line); }
+#coords input { width: 88px; height: 100%; border: 0; outline: 0; background: none; padding: 0 8px; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+#coords label:focus-within { box-shadow: inset 0 -2px var(--accent); }
+#coords input.wrong { color: #d92d20; }
+#go { display: none; padding: 0 16px; background: var(--accent); color: var(--paper); font-weight: 600; }
+#coords:focus-within #go { display: block; }
+#status { padding: 4px 8px; border-radius: 4px; background: var(--paper); color: var(--soft); font-size: 12px; }
+#status:empty, #debug:empty { display: none; }
+#debug { position: absolute; left: 12px; bottom: 12px; padding: 4px 8px; background: var(--paper); font-size: 12px; }
+#tools { position: absolute; top: 12px; right: 12px; width: 44px; display: flex; flex-direction: column; overflow: hidden; }
+#tools button { height: 44px; display: grid; place-items: center; font-size: 13px; font-weight: 600; }
 #tools button + button { border-top: 1px solid var(--line); }
-#tools button:hover, #spot button:hover { background: var(--hover); }
+#tools button:hover, #menu:hover, #spot footer button:hover { background: var(--hover); }
 #north svg { width: 24px; height: 24px; stroke: none; }
 #north .n { fill: #e0533d; }
 #north .s { fill: var(--soft); }
+#chip { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); height: 44px; padding: 0 4px 0 16px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+#chip button { color: var(--accent); padding: 0 12px; height: 100%; font-weight: 600; }
 
-#chip { top: 12px; left: 50%; transform: translateX(-50%); height: 40px; padding: 0 4px 0 12px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-#chip button { color: var(--accent); padding: 0 8px; height: 100%; }
-
-/* The place that was clicked. */
-#spot { width: 184px; transform: translate(-50%, calc(-100% - 12px)); padding-bottom: 4px; }
-#spot::after { content: ""; position: absolute; left: 50%; top: 100%; height: 12px; border-left: 2px solid var(--ink); }
-#spot div { display: flex; align-items: center; padding-left: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-#spotclose { margin-left: auto; width: 34px; height: 34px; display: grid; place-items: center; color: var(--soft); }
-#spot > button { display: block; width: 100%; padding: 5px 12px; text-align: left; }
-
-footer { left: 12px; bottom: 12px; padding: 4px 10px; display: flex; gap: 12px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--soft); }
-#status:empty, #debug:empty { display: none; }
+/* The clicked block. */
+#spot { position: absolute; width: 248px; transform: translate(-50%, calc(-100% - 14px)); }
+#spot::after { content: ""; position: absolute; left: calc(50% + var(--at, 0px)); top: 100%; height: 13px; margin-left: -1px; border-left: 2px solid var(--paper); }
+#spot.below { transform: translate(-50%, 14px); }
+#spot.below::after { top: -14px; }
+#spot.off::after { display: none; }
+#spot header { display: flex; align-items: center; padding: 6px 4px 0 14px; }
+#spotname { flex: 1; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#spotbiome { display: block; margin: -4px 14px 0; font-size: 12px; color: var(--soft); }
+#spotbiome:empty { display: none; }
+#spot dl { display: flex; gap: 16px; margin: 8px 14px 12px; }
+#spot dl div { display: flex; align-items: baseline; gap: 5px; }
+#spot dt { color: var(--soft); font-size: 12px; font-weight: 600; }
+#spot dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#spot footer { display: flex; border-top: 1px solid var(--line); }
+#spot footer button { flex: 1; height: 38px; font-size: 13px; }
+#spot footer button + button { border-left: 1px solid var(--line); }
 
 /* Names on the map. */
-#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .label {
   position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; line-height: 18px;
   background: #16181d; color: #fff; padding: 2px 7px; border-radius: 3px;
@@ -84,20 +108,19 @@ footer { left: 12px; bottom: 12px; padding: 4px 10px; display: flex; gap: 12px; 
 .face { width: 18px; height: 18px; image-rendering: pixelated; border-radius: 2px; flex: none; }
 #nogl { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); padding: 24px; text-align: center; }
 
-/* Phones: the panel is a sheet at the bottom, and buttons are easier to hit. */
+/* Phones: the sidebar is a sheet at the bottom; closed, only its tabs stay. */
 @media (max-width: 600px) {
-  #panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 62%; border-width: 1px 0 0; border-radius: 10px 10px 0 0; padding-bottom: env(safe-area-inset-bottom); }
-  #panel header { height: 48px; }
-  #fold { padding: 0 16px; }
-  #theme { padding: 0 16px; }
-  #fold svg { transform: rotate(180deg); }
-  #panel:not(.closed) #fold svg { transform: none; }
-  #world, #search { height: 40px; font-size: 16px; margin-left: 16px; margin-right: 16px; }
-  .sect > button, .row { min-height: 44px; padding-left: 16px; padding-right: 16px; }
-  .empty { padding: 4px 16px 10px; }
-  #tools, #tools button { width: 44px; }
-  #tools button { height: 44px; }
-  #chip { left: 12px; transform: none; max-width: calc(100% - 80px); }
-  footer { top: 12px; bottom: auto; }
-  body:has(#chip:not([hidden])) footer { top: 60px; }
+  body { flex-direction: column-reverse; }
+  aside, .closed aside { display: flex; width: auto; border-right: 0; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  body:not(.closed) aside { height: 56%; }
+  aside header { display: none; }
+  #tabs { order: -1; padding: 0; }
+  #tabs button { flex: 1; height: 48px; }
+  #pickers { padding: 12px 16px 4px; }
+  .closed #pickers, .closed #list { display: none; }
+  #world, #search { height: 42px; font-size: 16px; }
+  .row { min-height: 46px; }
+  .closed #menu { display: none; }
+  #coords input { width: 72px; }
+  #status { position: absolute; top: 52px; left: 0; white-space: nowrap; }
 }

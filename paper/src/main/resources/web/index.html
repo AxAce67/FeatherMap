@@ -7,31 +7,45 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="map"></canvas>
-<div id="labels"></div>
-<aside id="panel">
+<aside>
   <header>
-    <button id="fold" type="button"><strong id="title">FeatherMap</strong><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button>
-    <button id="theme" type="button"></button>
+    <strong id="title">FeatherMap</strong>
+    <button id="shut" type="button"><svg viewBox="0 0 16 16"><path d="M10 4L6 8l4 4"/></svg></button>
   </header>
-  <div id="body">
+  <div id="pickers">
     <select id="world"></select>
     <input id="search" type="search" autocomplete="off" spellcheck="false">
-    <div id="list"></div>
   </div>
+  <nav id="tabs" role="tablist"></nav>
+  <div id="list"></div>
 </aside>
-<div id="tools">
-  <button id="north" type="button"><svg viewBox="0 0 24 24"><path class="n" d="M12 3l4 9H8z"/><path class="s" d="M12 21l4-9H8z"/></svg></button>
-  <button id="flat" type="button"></button>
-  <button id="in" type="button"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-  <button id="out" type="button"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
-</div>
-<div id="chip" hidden><span></span><button type="button"></button></div>
-<div id="spot" hidden>
-  <div><span id="spotpos"></span><button id="spotclose" type="button"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
-  <button id="copypos" type="button"></button><button id="copylink" type="button"></button>
-</div>
-<footer><span id="pos"></span><span id="status"></span><span id="debug"></span></footer>
+<main>
+  <canvas id="map"></canvas>
+  <div id="labels"></div>
+  <div id="bar">
+    <button id="menu" type="button"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+    <form id="coords" autocomplete="off">
+      <label>X<input id="cx" maxlength="9" enterkeyhint="go"></label>
+      <label>Z<input id="cz" maxlength="9" enterkeyhint="go"></label>
+      <button id="go"></button>
+    </form>
+    <span id="status"></span>
+  </div>
+  <div id="tools">
+    <button id="north" type="button"><svg viewBox="0 0 24 24"><path class="n" d="M12 3l4 9H8z"/><path class="s" d="M12 21l4-9H8z"/></svg></button>
+    <button id="flat" type="button"></button>
+    <button id="in" type="button"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+    <button id="out" type="button"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
+  </div>
+  <div id="chip" hidden><span></span><button type="button"></button></div>
+  <div id="spot" hidden>
+    <header><strong id="spotname"></strong><button id="spotclose" type="button"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></header>
+    <span id="spotbiome"></span>
+    <dl><div><dt>X</dt><dd id="spotx"></dd></div><div><dt>Y</dt><dd id="spoty"></dd></div><div><dt>Z</dt><dd id="spotz"></dd></div></dl>
+    <footer><button id="copypos" type="button"></button><button id="copylink" type="button"></button></footer>
+  </div>
+  <span id="debug"></span>
+</main>
 <div id="nogl" hidden></div>
 <script src="app.js"></script>
 <script src="ui.js"></script>

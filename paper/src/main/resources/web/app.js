@@ -5,18 +5,20 @@
 const S = 32;
 const ja = (navigator.language || '').startsWith('ja');
 const T = ja ? {
-  world: 'ワールド', search: '名前か座標でさがす', players: 'プレイヤー', pins: '目印', places: '土地と保護範囲', show: '表示するもの',
-  region: '保護範囲', claim: '土地', border: 'ワールドの境界', nobody: 'だれもいません', none: '見つかりません', go: '座標へ移動',
-  flat: '真上から', tilt: '斜めから', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', dark: '暗い画面', light: '明るい画面',
-  panel: '一覧', follow: n => `${n} を追っています`, stop: 'やめる', copyPos: '座標をコピー', copyLink: 'リンクをコピー', copied: 'コピーしました',
-  close: '閉じる', envs: { normal: 'オーバーワールド', nether: 'ネザー', the_end: 'エンド' }, loading: n => `読み込み中 ${n}`,
+  world: 'ワールド', search: 'プレイヤーや場所をさがす', players: 'プレイヤー', places: '場所', view: '表示', pins: '目印', spawn: 'スポーン地点',
+  region: '保護範囲', claim: '土地', border: 'ワールドの境界', nobody: '今はだれもいません', none: '見つかりません', layers: '地図に出すもの',
+  theme: '画面の色', auto: '自動', dark: '暗い', light: '明るい', flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする',
+  zoomIn: '拡大', zoomOut: '縮小', openPanel: 'サイドバーを開く', closePanel: 'サイドバーを閉じる', follow: n => `${n} を追っています`, stop: 'やめる',
+  block: 'ブロック', copyPos: '座標をコピー', copyLink: 'リンクをコピー', copied: 'コピーしました', close: '閉じる', go: '移動',
+  envs: { normal: 'オーバーワールド', nether: 'ネザー', the_end: 'エンド' }, loading: n => `読み込み中 ${n}`,
   nogl: 'このブラウザでは 3D の表示が使えません。', lost: 'サーバーにつながりません',
 } : {
-  world: 'World', search: 'Find a name or coordinates', players: 'Players', pins: 'Markers', places: 'Claims and regions', show: 'Show on the map',
-  region: 'Regions', claim: 'Claims', border: 'World border', nobody: 'No one online', none: 'Nothing found', go: 'Go to',
-  flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', dark: 'Dark', light: 'Light',
-  panel: 'List', follow: n => `Following ${n}`, stop: 'Stop', copyPos: 'Copy coordinates', copyLink: 'Copy link', copied: 'Copied',
-  close: 'Close', envs: { normal: 'Overworld', nether: 'Nether', the_end: 'The End' }, loading: n => `Loading ${n}`,
+  world: 'World', search: 'Find a player or place', players: 'Players', places: 'Places', view: 'View', pins: 'Markers', spawn: 'Spawn',
+  region: 'Regions', claim: 'Claims', border: 'World border', nobody: 'No one is online', none: 'Nothing found', layers: 'On the map',
+  theme: 'Colours of the page', auto: 'Auto', dark: 'Dark', light: 'Light', flat: 'From above', tilt: 'At an angle', north: 'Turn north up',
+  zoomIn: 'Zoom in', zoomOut: 'Zoom out', openPanel: 'Open the sidebar', closePanel: 'Close the sidebar', follow: n => `Following ${n}`, stop: 'Stop',
+  block: 'Block', copyPos: 'Copy coordinates', copyLink: 'Copy link', copied: 'Copied', close: 'Close', go: 'Go',
+  envs: { normal: 'Overworld', nether: 'Nether', the_end: 'The End' }, loading: n => `Loading ${n}`,
   nogl: 'This browser cannot show the 3D map (WebGL 2 is needed).', lost: 'No answer from the server',
 };
 document.documentElement.lang = ja ? 'ja' : 'en';
@@ -189,6 +191,10 @@ worker.onmessage = e => {
   const m = e.data;
   if (m.error) console.error('FeatherMap worker:', m.error);
   if (m.world !== world || m.type === 'error') return;
+  if (m.type === 'picked') {
+    if (m.id === pickId) picked(m.hit);
+    return;
+  }
   if (m.type === 'fardone') {
     farInflight--;
     const got = new Set((m.got || []).map(([x, z]) => key(x, z)));
@@ -306,20 +312,15 @@ function groundAt(x, z) {
   return v === -32768 ? null : v + 1;
 }
 
-// The ground under this point of the page: walks along the line of sight until it goes below the ground.
+// Asks the worker, which holds the blocks, for the one under this point of the map; the answer goes to picked().
+let pickId = 0;
 function pick(px, py) {
   const eye = eyeOffset(), n = Math.hypot(...eye), f = eye.map(v => -v / n);
   const right = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
   const up = [-right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1]];
   const h = Math.tan(FOV / 2), sx = (px / canvas.clientWidth * 2 - 1) * h * canvas.clientWidth / canvas.clientHeight, sy = (1 - py / canvas.clientHeight * 2) * h;
-  const d = f.map((v, i) => v + right[i] * sx + up[i] * sy), len = Math.hypot(...d), step = Math.max(0.25, cam.dist / 400);
-  let [x, y, z] = [cam.x + eye[0], cam.y + eye[1], cam.z + eye[2]];
-  for (let gone = 0; gone < viewRadius() * 2; gone += step) {
-    x += d[0] / len * step; y += d[1] / len * step; z += d[2] / len * step;
-    const g = groundAt(x, z);
-    if (g !== null && y <= g) return { x: Math.floor(x), y: g, z: Math.floor(z) };
-  }
-  return null;
+  const d = f.map((v, i) => v + right[i] * sx + up[i] * sy), len = Math.hypot(...d);
+  worker.postMessage({ type: 'pick', id: ++pickId, eye: [cam.x + eye[0], cam.y + eye[1], cam.z + eye[2]], dir: d.map(v => v / len), max: cam.dist + viewRadius() * 1.5 });
 }
 
 // ---- drawing ----
@@ -410,7 +411,7 @@ function frame(now) {
     for (const f of farTiles.values()) bytes += f.solid ? f.solid.bytes : 0;
     $('debug').textContent = `${Math.round(1000 / avg)} fps · ${ready.length} + ${farDrawn} far tiles · ${(tris / 1e6).toFixed(2)}M tris · ${Math.round(bytes / 1e6)} MB`;
   }
-  $('pos').textContent = `${Math.floor(cam.x)}, ${Math.floor(cam.y)}, ${Math.floor(cam.z)}`;
+  showCoords();
 }
 
 // False when the tile's box is wholly outside one edge of the view, so it need not be drawn.
@@ -457,7 +458,7 @@ async function pollChanges() {
 // ---- areas: borders, regions, claims (from /api/markers) ----
 // Each area is a low see-through wall along its outline with a line on top and at the bottom. The lines keep the same
 // width on screen, so the outline is there from straight above too; behind hills the top line shows faintly.
-let areaProg = null, areaLoc = null, areaVao = null, areaBuf = null, areaWalls = 0, areaCount = 0, areas = [];
+let areaProg = null, areaLoc = null, areaLines = null, boxLines = null, areas = [];
 function setupAreas() {
   const vs = `#version 300 es
     in vec3 aPos; in vec3 aEnd; in float aSide; in vec4 aCol;
@@ -484,16 +485,49 @@ function setupAreas() {
   gl.attachShader(areaProg, sh(gl.FRAGMENT_SHADER, fs));
   gl.linkProgram(areaProg);
   areaLoc = Object.fromEntries(['uVP', 'uOff', 'uView', 'uWide', 'uAlpha'].map(n => [n, gl.getUniformLocation(areaProg, n)]));
-  areaVao = gl.createVertexArray();
-  areaBuf = gl.createBuffer();
-  gl.bindVertexArray(areaVao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, areaBuf);
+  areaLines = lineLayer();
+  boxLines = lineLayer();
+}
+function lineLayer() {
+  const l = { vao: gl.createVertexArray(), buf: gl.createBuffer(), walls: 0, faint: 0, count: 0 };
+  gl.bindVertexArray(l.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, l.buf);
   for (const [name, n, type, at] of [['aPos', 3, gl.FLOAT, 0], ['aEnd', 3, gl.FLOAT, 12], ['aSide', 1, gl.FLOAT, 24], ['aCol', 4, gl.UNSIGNED_BYTE, 28]]) {
     const a = gl.getAttribLocation(areaProg, name);
     gl.enableVertexAttribArray(a);
     gl.vertexAttribPointer(a, n, type, type !== gl.FLOAT, 32, at);
   }
   gl.bindVertexArray(null);
+  return l;
+}
+/** Fills a layer: walls, then lines that also show faintly through hills, then lines that do not. */
+function fillLines(l, walls, faint, rest) {
+  const all = [...walls, ...faint, ...rest], buf = new ArrayBuffer(all.length * 32), f = new Float32Array(buf), u = new Uint8Array(buf);
+  all.forEach((v, i) => { f.set(v.slice(0, 7), i * 8); u.set(v.slice(7), i * 32 + 28); });
+  gl.bindBuffer(gl.ARRAY_BUFFER, l.buf);
+  gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
+  l.walls = walls.length; l.faint = faint.length; l.count = all.length;
+  redraw();
+}
+function line(into, a, b, col, alpha) {
+  const p = side => into.push([...a, ...b, side, ...col, alpha]);
+  const q = side => into.push([...b, ...a, -side, ...col, alpha]); // seen from this end, left is right
+  p(1); p(-1); q(1); q(1); p(-1); q(-1);
+}
+/** The frame around one block, or none. */
+function frameBlock(b) {
+  if (!areaProg) setupAreas();
+  const edges = [], g = 0.02;
+  if (b) {
+    const c = [0, 1].map(i => [b.x, b.y, b.z].map(v => v + (i ? 1 + g : -g)));
+    for (let axis = 0; axis < 3; axis++) for (const u of [0, 1]) for (const w of [0, 1]) {
+      const from = [0, 0, 0], to = [0, 0, 0], [i, j] = [0, 1, 2].filter(n => n !== axis);
+      from[axis] = c[0][axis]; to[axis] = c[1][axis];
+      from[i] = to[i] = c[u][i]; from[j] = to[j] = c[w][j];
+      line(edges, from, to, [255, 255, 255], 255);
+    }
+  }
+  fillLines(boxLines, [], edges, []);
 }
 function setAreas(list) {
   areas = list = list.filter(a => layers[a.kind] !== false);
@@ -505,21 +539,12 @@ function setAreas(list) {
       const wall = (x, y, z) => walls.push([x, y, z, 0, 0, 0, 0, ...col, 40]);
       wall(x0, a.y0, z0); wall(x1, a.y0, z1); wall(x1, a.y1, z1); wall(x0, a.y0, z0); wall(x1, a.y1, z1); wall(x0, a.y1, z0);
       for (const [into, y, alpha] of [[tops, a.y1, 235], [feet, a.y0, 130]]) {
-        const p = side => into.push([x0, y, z0, x1, y, z1, side, ...col, alpha]);
-        const q = side => into.push([x1, y, z1, x0, y, z0, -side, ...col, alpha]); // seen from this end, left is right
-        p(1); p(-1); q(1); q(1); p(-1); q(-1);
+        line(into, [x0, y, z0], [x1, y, z1], col, alpha);
       }
     });
   }
-  const all = [...walls, ...tops, ...feet];
-  const buf = new ArrayBuffer(all.length * 32), f = new Float32Array(buf), u = new Uint8Array(buf);
-  all.forEach((v, i) => { f.set(v.slice(0, 7), i * 8); u.set(v.slice(7), i * 32 + 28); });
   if (!areaProg) setupAreas();
-  gl.bindBuffer(gl.ARRAY_BUFFER, areaBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
-  areaWalls = walls.length;
-  areaCount = all.length;
-  redraw();
+  fillLines(areaLines, walls, tops, feet);
 }
 async function loadAreas() {
   const w = world;
@@ -529,20 +554,23 @@ async function loadAreas() {
   } catch (e) { /* the server may be restarting */ }
 }
 function drawAreas() {
-  if (!areaCount) return;
+  if (!areaProg) return;
   gl.useProgram(areaProg);
   gl.uniformMatrix4fv(areaLoc.uVP, false, vp);
   gl.uniform3f(areaLoc.uOff, -cam.x, -cam.y, -cam.z);
   gl.disable(gl.CULL_FACE); // both sides of the wall
-  gl.bindVertexArray(areaVao);
   gl.uniform2f(areaLoc.uView, canvas.width, canvas.height);
   gl.uniform1f(areaLoc.uWide, 2.4 * canvas.width / canvas.clientWidth);
-  gl.disable(gl.DEPTH_TEST);
-  gl.uniform1f(areaLoc.uAlpha, 0.6);
-  gl.drawArrays(gl.TRIANGLES, areaWalls, (areaCount - areaWalls) / 2); // the top lines, through hills
-  gl.enable(gl.DEPTH_TEST);
-  gl.uniform1f(areaLoc.uAlpha, 1);
-  gl.drawArrays(gl.TRIANGLES, 0, areaCount);
+  for (const l of [areaLines, boxLines]) {
+    if (!l.count) continue;
+    gl.bindVertexArray(l.vao);
+    gl.disable(gl.DEPTH_TEST);
+    gl.uniform1f(areaLoc.uAlpha, 0.6);
+    gl.drawArrays(gl.TRIANGLES, l.walls, l.faint); // through hills
+    gl.enable(gl.DEPTH_TEST);
+    gl.uniform1f(areaLoc.uAlpha, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, l.count);
+  }
   gl.enable(gl.CULL_FACE);
   gl.useProgram(prog);
 }
@@ -561,7 +589,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('pointerup', e => {
   pointers.delete(e.pointerId); gesture = null;
-  if (press && e.button === 0 && performance.now() - press.t < 500) clicked(e.clientX, e.clientY);
+  if (press && e.button === 0 && performance.now() - press.t < 500) pick(e.offsetX, e.offsetY);
   press = null;
 });
 canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); gesture = null; });

@@ -38,6 +38,7 @@ onmessage = e => {
       postMessage({ type: 'failed', world: w, tx: m.tx, tz: m.tz, error: String(err && err.stack || err) });
     });
   }
+  else if (m.type === 'pick') postMessage({ type: 'picked', world, id: m.id, hit: pickBlock(m.eye, m.dir, m.max) });
   else if (m.type === 'drop') { tiles.delete(key(m.tx, m.tz)); pending.delete(key(m.tx, m.tz)); }
 };
 
@@ -307,6 +308,50 @@ function buildFar(tx, tz, f) {
   return m.done();
 }
 
+// ---- which block is under the pointer ----
+
+/** The first block along this line of sight: { x, y, z, name, biome }, where the last two may be missing. */
+function pickBlock(eye, dir, max) {
+  const at = eye.map(Math.floor), step = dir.map(Math.sign), per = dir.map(d => Math.abs(1 / d));
+  const next = eye.map((e, i) => dir[i] > 0 ? (at[i] + 1 - e) * per[i] : dir[i] < 0 ? (e - at[i]) * per[i] : Infinity);
+  for (let t = 0; t < max;) {
+    const hit = blockAt(at, eye, dir);
+    if (hit) return { x: at[0], y: at[1], z: at[2], ...hit };
+    const i = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
+    t = next[i]; next[i] += per[i]; at[i] += step[i];
+  }
+  return null;
+}
+function blockAt([x, y, z], eye, dir) {
+  const tx = Math.floor(x / S), tz = Math.floor(z / S), lx = x - tx * S, lz = z - tz * S, t = tiles.get(key(tx, tz));
+  if (t) {
+    const c = lz * S + lx;
+    if (t.lo[c] === -Infinity || y > t.yHi) return null;
+    if (y < t.lo[c]) return {}; // below what was sent: ground nobody can see
+    const k = t.kinds[t.cells[(y - t.yLo) * S * S + c] - 1];
+    if (!k) return null;
+    const side = k.shape === PLANT ? 0.2 : 0, high = k.height > 0 && k.height < 16 && !k.top ? k.height / 16 : 1;
+    if (!crosses(eye, dir, [x + side, y + (k.top && k.height < 16 ? 0.5 : 0), z + side], [x + 1 - side, y + high, z + 1 - side])) return null;
+    return k.hidden ? {} : { name: k.name, biome: t.biomeNames[t.biome[c]] };
+  }
+  // Far away only heights and the kinds on top are known, one for every 2 by 2 blocks.
+  const f = far.get(key(tx, tz));
+  if (!f) return null;
+  const i = (lz >> 1) * FAR + (lx >> 1), h = y * 16;
+  if (f.cKind[i] && h < f.canopy[i] && h >= f.canopyLow[i]) return { name: f.cKind[i].name };
+  if (h < f.water[i]) return { name: h < f.ground[i] ? f.gKind[i].name : WATER };
+  return h < f.ground[i] ? { name: f.gKind[i].name } : null;
+}
+function crosses(eye, dir, lo, hi) {
+  let from = 0, to = Infinity;
+  for (let i = 0; i < 3; i++) {
+    if (dir[i] === 0) { if (eye[i] < lo[i] || eye[i] > hi[i]) return false; continue; }
+    const a = (lo[i] - eye[i]) / dir[i], b = (hi[i] - eye[i]) / dir[i];
+    from = Math.max(from, Math.min(a, b)); to = Math.min(to, Math.max(a, b));
+  }
+  return from <= to;
+}
+
 // ---- reading a tile (format in docs/設計.md) ----
 
 function decode(buf) {
@@ -367,7 +412,7 @@ function decode(buf) {
       for (let y = col[i]; y > col[i] - col[i + 1]; y--) cells[((y - yLo) * S * S) + c] = col[i + 2] + 1;
     }
   }
-  return { tx, tz, kinds, yLo, yHi, cells, lo, top, biome, colours };
+  return { tx, tz, kinds, yLo, yHi, cells, lo, top, biome, colours, biomeNames };
 }
 
 function kindOf(name, state, r, g, b, shape, height, full, wet) {
