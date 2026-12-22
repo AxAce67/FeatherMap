@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this project are documented here. Versions follow
+[Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+First version.
+
+- 3D map of every world in the browser, on computers and phones; straight down in 2D too
+- Far land in less detail, so the view reaches a long way
+- Real block textures and shapes, downloaded from Mojang if you agree; plain colours otherwise
+- Day and night with the server's time; torches and lamps glow
+- Players with their faces, a click to follow one, and `/map hide`
+- Markers with 14 icons and any colour (`/map marker`)
+- World border, ChunkyBorder, WorldGuard regions and GriefPrevention claims
+- Search for players, markers, areas and coordinates
+- Measuring distances
+- Block and biome names, and coordinates to copy or share as a link
+- The maps of several servers on one page
+- Changes in the world appear while the page is open
+- The map of existing land is made little by little in the background
+- An API for other plugins to put markers and areas on the map
+- English and Japanese, in each reader's language
