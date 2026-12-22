@@ -14,6 +14,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import sh.aki.feathermap.api.FeatherMapApi;
+import sh.aki.feathermap.paper.bstats.Metrics;
 
 /** A 3D web map: tiles of the blocks you can see, made when first looked at, drawn in the browser. */
 public final class FeatherMapPlugin extends JavaPlugin {
@@ -38,6 +39,7 @@ public final class FeatherMapPlugin extends JavaPlugin {
         getCommand("feathermap").setExecutor(command);
         getServer().getServicesManager().register(FeatherMapApi.class, given, this, ServicePriority.Normal);
         start();
+        new Metrics(this, 36204);
     }
 
     @Override

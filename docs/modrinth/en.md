@@ -50,6 +50,7 @@ The rest, with the permissions and settings, is in the [README](https://github.c
 - A free port for the page (8190 by default)
 - To look at the map: a browser with WebGL2, which current browsers have
 - The page and the messages are in English and Japanese, in each reader's language
+- Sends anonymous usage statistics (server version, number of players and the like) to [bStats](https://bstats.org). To turn it off, set `enabled: false` in `plugins/bStats/config.yml`
 
 This is a beta. If something is wrong, please report it on [GitHub](https://github.com/AxAce67/FeatherMap/issues).
 

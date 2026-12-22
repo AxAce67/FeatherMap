@@ -152,6 +152,7 @@ if (map != null) {
 - ページ用の空いているポート（初期設定は 8190）
 - WebGL2 が使えるブラウザ
 - ページもメッセージも日本語と英語。見る人の言語で出ます
+- サーバーのバージョンや人数などの統計を、匿名で [bStats](https://bstats.org) に送ります。止めるには `plugins/bStats/config.yml` で `enabled: false` にします
 
 ## ビルド
 

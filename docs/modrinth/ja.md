@@ -44,6 +44,7 @@ Minecraft のワールドを、ブラウザで 3D の地図として見られま
 - ページ用の空いているポート（最初は 8190）
 - 見る側: WebGL2 が使えるブラウザ（今のブラウザなら使えます）
 - ページもメッセージも日本語と英語。見る人の言語で出ます
+- サーバーのバージョンや人数などの統計を、匿名で [bStats](https://bstats.org) に送ります。止めるには `plugins/bStats/config.yml` で `enabled: false` にします
 
 まだベータ版です。おかしなところがあれば、[GitHub](https://github.com/AxAce67/FeatherMap/issues) で教えてください。
 
