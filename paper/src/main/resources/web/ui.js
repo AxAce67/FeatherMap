@@ -40,12 +40,14 @@ const worldName = w => /^world(_nether|_the_end)?$/.test(w.name) ? T.envs[w.env]
 /** Glides to a place; far places are jumped to, since the land between would have to load. */
 function fly(x, z, dist = cam.dist) {
   stopFollowing();
+  zooming = coast = null; stretch = 1;
   if (Math.hypot(x - cam.x, z - cam.z) > 400) { Object.assign(cam, { x, z, dist }); moved(); }
   else flight = { from: { x: cam.x, z: cam.z, dist: cam.dist, yaw: cam.yaw, pitch: cam.pitch }, to: { x, z, dist, yaw: cam.yaw, pitch: cam.pitch }, start: performance.now() };
   if (small.matches && view !== 'block') show(null);
   redraw();
 }
 function turn(yaw, pitch) {
+  zooming = coast = null;
   const from = { x: cam.x, z: cam.z, dist: cam.dist, yaw: Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)), pitch: cam.pitch };
   flight = { from, to: { ...from, yaw: yaw ?? from.yaw, pitch }, start: performance.now() };
   redraw();
@@ -105,9 +107,8 @@ $('flat').onclick = () => {
   if (isFlat()) turn(null, savedPitch);
   else { savedPitch = cam.pitch; turn(null, Math.PI / 2 - 0.001); }
 };
-const zoomBy = f => { flight = { from: { dist: cam.dist }, to: { dist: Math.min(MAX_DIST, Math.max(6, cam.dist * f)) }, start: performance.now() }; redraw(); };
-$('in').onclick = () => zoomBy(0.6);
-$('out').onclick = () => zoomBy(1 / 0.6);
+$('in').onclick = () => zoomTo(0.5);
+$('out').onclick = () => zoomTo(2);
 $('in').prepend(icon('add')); $('out').prepend(icon('remove'));
 name($('north'), T.north); name($('in'), T.zoomIn); name($('out'), T.zoomOut);
 
@@ -393,10 +394,9 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.target.closest?.('input, md-list, md-switch, md-chip-set') || e.metaKey || e.ctrlKey || e.altKey) return;
-  const step = 60, keys = { ArrowUp: [0, step], ArrowDown: [0, -step], ArrowLeft: [step, 0], ArrowRight: [-step, 0] };
-  if (keys[e.key]) { flight = null; pan(...keys[e.key]); moved(); }
-  else if (e.key === '+' || e.key === '=') zoomBy(0.6);
-  else if (e.key === '-') zoomBy(1 / 0.6);
+  if (e.key.startsWith('Arrow')) { flight = null; coast = null; keysDown.add(e.key); keysDown.shift = e.shiftKey; redraw(); }
+  else if (e.key === '+' || e.key === '=') zoomTo(0.5);
+  else if (e.key === '-') zoomTo(2);
   else if (e.key === '/') $('search').focus();
   else return;
   e.preventDefault();
