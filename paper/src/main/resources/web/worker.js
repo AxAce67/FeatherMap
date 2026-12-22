@@ -133,7 +133,7 @@ async function loadFar(w, list) {
     const f = far.get(key(tx, tz));
     if (!f) continue;
     const mesh = buildFar(tx, tz, f);
-    postMessage({ type: 'farmesh', world: w.id, tx, tz, solid: mesh, base: f.base, yLo: f.lo, yHi: f.hi }, [mesh]);
+    postMessage({ type: 'farmesh', world: w.id, tx, tz, solid: mesh, base: f.base, yLo: f.base / 16, yHi: f.hi }, [mesh]);
   }
   postMessage({ type: 'fardone', world: w.id, list, got: done });
 }
@@ -197,7 +197,6 @@ function decodeFar(buf) {
   }
   f.light = new Uint8Array(buf, p, N);
   if (f.lo > f.hi) { f.lo = 0; f.hi = 0; }
-  f.base = (f.lo - 8) * 16;
   return f;
 }
 
@@ -256,6 +255,10 @@ function farTop(kind, biome, rgb) {
 const WATER_KIND = { name: WATER };
 
 function buildFar(tx, tz, f) {
+  // Walls go down to the land beside, which may lie far below this tile's own lowest spot.
+  let low = f.lo * 16;
+  for (let i = 0; i < FAR; i++) for (const [sx, sz] of [[-1, i], [FAR, i], [i, -1], [i, FAR]]) low = Math.min(low, farSurface(tx, tz, sx, sz) ?? low);
+  f.base = low - 128;
   const m = new Mesh(f.base);
   const NONE = -32768;
   // A top made of the block's picture, stretched over the 2 by 2 blocks of a sample.

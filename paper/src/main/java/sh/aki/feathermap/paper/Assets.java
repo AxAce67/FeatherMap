@@ -50,7 +50,7 @@ final class Assets {
     private static final String[] SIDES = {"up", "down", "north", "south", "east", "west"};
     private static final int COLUMNS = 64;
     /** Bump when packing changes, so packed files from older plugin versions are made again. */
-    private static final int FORMAT = 5;
+    private static final int FORMAT = 6;
     /** Tint codes in atlas.json: 0 none, 1 grass, 2 leaves, 3 water; anything above is a fixed colour + FIXED. */
     private static final int GRASS = 1, FOLIAGE = 2, WATER = 3, FIXED = 0x1000000;
 
@@ -465,9 +465,12 @@ final class Assets {
         return name.startsWith("minecraft:") ? name.substring(10) : name;
     }
 
-    /** Which colour a tinted side takes. */
-    private static int tint(String id) {
+    /** Which colour a tinted side takes; some models ask for one although the game gives them none. */
+    static int tint(String id) {
         return switch (id) {
+            case "cherry_leaves", "pale_oak_leaves", "bamboo", "bamboo_sapling", "stonecutter", "lava_cauldron", "powder_snow_cauldron" -> 0;
+            case "water_cauldron" -> WATER;
+            case "leaf_litter" -> FIXED | 0xa07b4f; // dry leaves, about as in a forest
             case "spruce_leaves" -> FIXED | 0x619961;
             case "birch_leaves" -> FIXED | 0x80a755;
             case "lily_pad" -> FIXED | 0x208030;
