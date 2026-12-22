@@ -24,7 +24,7 @@ server's work and the map files small.
 - **3D map**: turn, tilt and zoom, or look straight down in 2D. Far land is drawn in less detail, so you can see a long way.
 - **Real block textures and shapes**, if you agree to download them from Mojang. Otherwise plain colours.
 - **Day and night**: follows the server's time, and torches and lamps glow at night. The time in the world is shown too.
-- **Players**: where they are, with their faces. Pick one to follow. Players can hide themselves.
+- **Players**: where they are, with their faces. Pick one to follow. Players can hide where they are.
 - **Markers and areas**: your own markers, the world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims.
 - **Search**: players, markers, areas and coordinates.
 - **Several servers on one page**: switch between the maps of all your servers.
@@ -56,7 +56,7 @@ Anyone who can reach the port can see the map. Open the port only if that is wha
 | Command | Permission | |
 |---|---|---|
 | `/map` | `feathermap.map` | A link to the map where you are |
-| `/map hide`, `show` | `feathermap.hide` | Take yourself off the map, or come back |
+| `/map hide`, `show` | `feathermap.hide` | Hide where you are, or show it again. Your name stays in the player list |
 | `/map marker add <name>` | `feathermap.marker` | Put a marker where you stand |
 | `/map marker remove <name>`, `list` | `feathermap.marker` | Remove or list markers |
 | `/feathermap status` | `feathermap.admin` | State, map files and connected servers |

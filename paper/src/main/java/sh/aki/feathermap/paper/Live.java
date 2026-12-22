@@ -20,7 +20,7 @@ final class Live {
     private volatile String players = "[]";
     private final boolean showPlayers;
     private final Heads heads;
-    /** On players who chose to stay off the map (/map hide). */
+    /** On players who chose to keep their place to themselves (/map hide). */
     private final NamespacedKey off;
 
     Live(Plugin plugin, boolean showPlayers, Heads heads, Shown shown) {
@@ -47,7 +47,7 @@ final class Live {
         return players;
     }
 
-    /** Puts the player on the map or takes them off, at once. Main thread. */
+    /** Shows where the player is, or keeps it off the page, at once. Main thread. */
     void show(Player player, boolean on) {
         if (on) player.getPersistentDataContainer().remove(off);
         else player.getPersistentDataContainer().set(off, PersistentDataType.BOOLEAN, true);
@@ -79,10 +79,14 @@ final class Live {
                 if (hidden(player) || shown.hidden(player.getWorld().getName())) continue;
                 heads.want(player);
                 if (p.length() > 1) p.append(',');
-                Location l = player.getLocation();
                 p.append("{\"name\":").append(quote(player.getName()))
-                        .append(",\"uuid\":").append(quote(player.getUniqueId().toString()))
-                        .append(",\"world\":").append(quote(l.getWorld().getName()))
+                        .append(",\"uuid\":").append(quote(player.getUniqueId().toString()));
+                if (player.getPersistentDataContainer().has(off)) {
+                    p.append(",\"hidden\":true}"); // nothing about where they are leaves the server
+                    continue;
+                }
+                Location l = player.getLocation();
+                p.append(",\"world\":").append(quote(l.getWorld().getName()))
                         .append(",\"x\":").append(round(l.getX()))
                         .append(",\"y\":").append(round(l.getY()))
                         .append(",\"z\":").append(round(l.getZ()))
@@ -93,9 +97,9 @@ final class Live {
         players = p.append(']').toString();
     }
 
-    /** Spectators, invisible players, players hidden by vanish plugins and those who chose so stay off the map. */
+    /** Spectators, invisible players and players hidden by vanish plugins: the page does not even say that they are online. */
     private boolean hidden(Player p) {
-        if (p.getGameMode() == GameMode.SPECTATOR || p.getPersistentDataContainer().has(off) || p.hasPotionEffect(PotionEffectType.INVISIBILITY)) return true;
+        if (p.getGameMode() == GameMode.SPECTATOR || p.hasPotionEffect(PotionEffectType.INVISIBILITY)) return true;
         for (MetadataValue v : p.getMetadata("vanished")) {
             if (v.asBoolean()) return true;
         }

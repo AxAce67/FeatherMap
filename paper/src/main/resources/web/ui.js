@@ -8,7 +8,7 @@ const keep = () => { try { localStorage.setItem('feathermap', JSON.stringify(sav
 saved.layers = layers;
 const small = matchMedia('(max-width: 700px)');
 
-let players = [], pins = [], allAreas = [], info = { title: 'FeatherMap', players: true };
+let players = [], unseen = [], pins = [], allAreas = [], info = { title: 'FeatherMap', players: true };
 let following = null, spot = null, flight = null, offline = false;
 let view = null; // what the panel shows: 'players', 'pins', 'areas', 'place' (one block, marker, area or player), or null
 // What was chosen by name or coordinates: { kind: 'pin' | 'coords' | 'area' | 'player', label, ... }; null for a clicked block.
@@ -249,7 +249,9 @@ const list = rows => el('md-list', '', ...rows);
 const swatch = c => { const i = el('span', 'swatch'); i.style.setProperty('--c', c); return i; };
 const matches = (text, find) => text.toLowerCase().includes(find);
 const playerRows = find => players.filter(p => matches(p.name, find)).map(p => item(face(p), p.name,
-  { below: whereabouts(p), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => choosePlayer(p)));
+  { below: whereabouts(p), end: `${Math.floor(p.x)}, ${Math.floor(p.z)}` }, () => choosePlayer(p)))
+  // Those who keep their place to themselves (/map hide): online, but there is nowhere to go.
+  .concat(unseen.filter(p => matches(p.name, find)).map(p => item(face(p), p.name, { below: servers.length > 1 ? `${serverOf(p.server).name} · ${T.unseen}` : T.unseen })));
 function pinRows(find) {
   const w = worlds.find(w => w.name === world), all = [...pins];
   if (w) all.unshift({ label: T.spawn, x: w.spawn[0], y: w.spawn[1], z: w.spawn[2], spawn: true });
@@ -295,7 +297,7 @@ function hints(open = !$('hints').hidden) {
   $('clear').hidden = !typed;
   $('hints').hidden = !open;
   $('search').setAttribute('aria-expanded', String(open));
-  const now = JSON.stringify([open, find, opened, players.map(p => [p.name, p.server, p.world]), pins, allAreas.length, everywhere.length, servers.map(s => [s.name, s.up])]);
+  const now = JSON.stringify([open, find, opened, players.map(p => [p.name, p.server, p.world]), unseen.map(p => [p.name, p.server]), pins, allAreas.length, everywhere.length, servers.map(s => [s.name, s.up])]);
   if (!open || now === hintsDrawn) { if (!open) hintsDrawn = ''; return; }
   hintsDrawn = now;
   // "x z" or "x y z" is a place to go to.
@@ -345,7 +347,7 @@ function draw(top) {
   document.body.classList.toggle('sheet', !!view);
   hints();
   // Only when something changed, so a list being scrolled or pressed is not replaced under the pointer.
-  const now = view && JSON.stringify([view, opened, view === 'players' ? players.map(p => [p.uuid, p.server, p.world, Math.floor(p.x), Math.floor(p.z)]) : view === 'pins' ? pins
+  const now = view && JSON.stringify([view, opened, view === 'players' ? [players.map(p => [p.uuid, p.server, p.world, Math.floor(p.x), Math.floor(p.z)]), unseen.map(p => [p.uuid, p.server])] : view === 'pins' ? pins
     : view === 'areas' ? allAreas.map(a => [a.kind, a.label, a.points[0]]) : [spot, chosen, cameFrom, following, chosen?.kind === 'player' && players.find(p => p.uuid === chosen.uuid), allAreas.length, Object.keys(names).length, !!atlasFaces]]);
   if (now === drawn) return;
   drawn = now;
@@ -694,7 +696,7 @@ async function pollPlayers() {
       if (p || !following && players.some(p => p.uuid === chosen?.uuid)) lostAt = 0;
       else if (following || chosen?.kind === 'player') {
         lostAt ||= performance.now();
-        if (performance.now() - lostAt > 10000) { lostAt = 0; stopFollowing(); if (chosen?.kind === 'player') show(null); }
+        if (performance.now() - lostAt > 10000 || unseen.some(p => p.uuid === (following ?? chosen.uuid))) { lostAt = 0; stopFollowing(); if (chosen?.kind === 'player') show(null); }
       }
       if (p && !isHere(p)) follow(p);
       redraw(); draw();
@@ -733,7 +735,7 @@ function placeLabels() {
   const look = p => `${p.label}:${p.x}:${p.y}:${p.z}:${p.icon}:${p.rgb}:${p.text}`;
   if (chosen?.kind === 'pin') put(`chosen:${look(chosen)}`, chosen.x + 0.5, chosen.y + 1, chosen.z + 0.5, pinLabel(chosen, true));
   for (const [p] of near(pins.filter(p => layers[p.group ?? 'pins'] !== false && (chosen?.kind !== 'pin' || p.label !== chosen.label || p.x !== chosen.x || p.z !== chosen.z)), p => [p.x, p.z], 50)) put(`pin:${look(p)}`, p.x + 0.5, p.y + 1, p.z + 0.5, pinLabel(p));
-  if (layers.players !== false) for (const p of players) if (isHere(p)) put(p.uuid, p.x, p.y + 2, p.z, () => Object.assign(el('div', 'label player', p.name, face(p)), { press: () => { const now = players.find(o => o.uuid === p.uuid); if (now) choosePlayer(now); } }));
+  if (layers.players !== false) for (const p of players) if (isHere(p)) put(p.uuid, p.x, p.y, p.z, () => Object.assign(el('div', 'label player', p.name, face(p)), { press: () => { const now = players.find(o => o.uuid === p.uuid); if (now) choosePlayer(now); } }));
   if (spot && chosen?.kind !== 'pin') put(`block:${spot.x}:${spot.y}:${spot.z}`, spot.x + 0.5, spot.y + 1, spot.z + 0.5, () => el('div', 'label block', `${spot.x}, ${spot.y}, ${spot.z}`));
   for (const [id, e] of labels) if (!seen.has(id)) { e.remove(); labels.delete(id); }
 }
@@ -743,7 +745,8 @@ async function loadServers() {
   if (!r.ok) throw new Error(r.status);
   const got = await r.json();
   info = got; servers = got.servers;
-  players = servers.flatMap(s => (s.people ?? []).map(p => ({ ...p, server: s.id })));
+  const online = servers.flatMap(s => (s.people ?? []).map(p => ({ ...p, server: s.id })));
+  players = online.filter(p => !p.hidden); unseen = online.filter(p => p.hidden);
   const s = serverOf(server);
   if (world && s?.worlds?.length) worlds = s.worlds;
   showServer(); showTime();

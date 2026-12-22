@@ -7,7 +7,7 @@ const ja = (navigator.language || '').startsWith('ja');
 const T = ja ? {
   search: t => `${t} を検索`, hint: '名前か座標（-100 265）でさがせます', goTo: (x, z) => `${x}, ${z} へ移動`, nothing: '見つかりません', clear: '消す',
   players: 'プレイヤー', pins: '目印', areas: '土地', region: '保護範囲', claim: '土地', border: 'ワールドの境界', spawn: 'スポーン地点',
-  nobody: '今はだれもいません', noAreas: 'このワールドに土地はありません',
+  nobody: '今はだれもいません', unseen: '場所は非表示', noAreas: 'このワールドに土地はありません',
   servers: 'サーバー', down: '停止中', online: n => `${n} 人`, away: n => `${n} につながりません`, time: '時間帯', live: 'サーバーの時刻に合わせる', day: '昼', night: '夜', dayNo: n => `${n} 日目`, rain: '雨', layers: 'レイヤー', worlds: 'ワールド', shown: '地図に出すもの', dark: '暗い画面',
   flat: '真上から見る', tilt: '斜めから見る', north: '北を上にする', zoomIn: '拡大', zoomOut: '縮小', close: '閉じる',
   follow: n => `${n} を追っています`, stop: 'やめる',
@@ -18,7 +18,7 @@ const T = ja ? {
 } : {
   search: t => `Search ${t}`, hint: 'Find by name or coordinates (-100 265)', goTo: (x, z) => `Go to ${x}, ${z}`, nothing: 'Nothing found', clear: 'Clear',
   players: 'Players', pins: 'Markers', areas: 'Areas', region: 'Regions', claim: 'Claims', border: 'World border', spawn: 'Spawn',
-  nobody: 'No one is online', noAreas: 'This world has no areas',
+  nobody: 'No one is online', unseen: 'Place hidden', noAreas: 'This world has no areas',
   servers: 'Servers', down: 'Not running', online: n => `${n} online`, away: n => `No answer from ${n}`, time: 'Time of day', live: 'Follow the server', day: 'Day', night: 'Night', dayNo: n => `Day ${n}`, rain: 'rain', layers: 'Layers', worlds: 'World', shown: 'On the map', dark: 'Dark page',
   flat: 'From above', tilt: 'At an angle', north: 'Turn north up', zoomIn: 'Zoom in', zoomOut: 'Zoom out', close: 'Close',
   follow: n => `Following ${n}`, stop: 'Stop',

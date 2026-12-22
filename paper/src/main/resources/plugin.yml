@@ -17,7 +17,7 @@ permissions:
     description: /map, the link to the map
     default: true
   feathermap.hide:
-    description: /map hide and show, for oneself
+    description: /map hide and show, for one's own place
     default: true
   feathermap.marker:
     description: /map marker, named places for everyone
