@@ -13,28 +13,26 @@ A light 3D map of your Minecraft world, in the browser
 
 </div>
 
-Download: [Modrinth](https://modrinth.com/plugin/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
+Download: [Modrinth](https://modrinth.com/plugin/feathermap) · [CraftShelf](https://shelf.aki.sh/en/p/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
 
-A Minecraft server plugin (Paper / Purpur) that shows your worlds as a 3D map in the browser, on computers and phones.
-The server sends only the blocks that can be seen from outside, and the browser builds the shapes. That keeps the
-server's work and the map files small.
+See your Minecraft world as a 3D map in the browser, on a computer or a phone. Nobody has to install anything to look at it.
+
+The server only sends the blocks that can be seen from outside, and the browser builds the shapes. That keeps the server's work and the map files small.
 
 <img src=".github/images/en/day.jpg" width="100%" alt="A village by day, with markers">
 
 ## Features
 
-- **3D map**: turn, tilt and zoom, or look straight down in 2D. Far land is drawn in less detail, so you can see a long way.
-- **Real block textures and shapes**, if you agree to download them from Mojang. Otherwise plain colours.
-- **Day and night**: follows the server's time, and torches and lamps glow at night. The time in the world is shown too.
-- **Players**: where they are, with their faces. Pick one to follow. Players can hide where they are.
-- **Markers and areas**: your own markers with 14 icons and any colour, the world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims.
-- **Search**: players, markers, areas and coordinates.
-- **Measuring**: how many blocks from one place to the next.
-- **Several servers on one page**: switch between the maps of all your servers.
-- **Changes appear by themselves** while the page is open.
-- The page and the messages are in English and Japanese, in each reader's language.
+- Turn the map, tilt it and zoom in, or switch to 2D and look straight down
+- Stairs, fences, chests, signs and flowing water look as they do in the game. This needs textures from Mojang, which are only downloaded if you agree. Otherwise blocks have plain colours
+- Day and night follow the time on your server, and torches and lamps glow at night
+- The Nether is shown without its roof, and you can look at the End islands from the side and from below
+- See where players are, with their faces, and pick one to follow. Players can hide their own place with `/map hide`
+- Put markers on shops, stations and other places. The world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims are shown too
+- Search for players, markers, areas and coordinates, and measure how many blocks lie between two places
+- Switch between the maps of several servers on one page
 
-Dark caves are not on the map.
+Caves are not on the map.
 
 ## Screenshots
 
@@ -50,25 +48,17 @@ Dark caves are not on the map.
 | --- | --- |
 | <img src=".github/images/en/measure.jpg" width="100%" alt="Measuring a distance"> | <img src=".github/images/en/phone.jpg" width="240" alt="On a phone"> |
 
-## Requirements
-
-- Paper 1.21.8 or newer, or a fork such as Purpur. Tested on Paper 1.21.8, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1 (alpha).
-- Java 21 or newer (whatever your Paper version needs)
-- A free port for the page (8190 by default)
-- A browser with WebGL2
-
 ## Getting started
 
 1. Put the jar in `plugins/` and start the server.
-2. For real textures, set `textures.accept-download: true` in `plugins/FeatherMap/config.yml` and run
-   `/feathermap reload`. By doing so you agree to download Minecraft's files from Mojang (about 30 MB, once).
-3. Open `http://<your server>:8190/`, or type `/map` in the game and click the link.
+2. Type `/map` in the game and click the link, or open `http://<your server>:8190/` in a browser.
+3. For real block textures, set `textures.accept-download: true` in `plugins/FeatherMap/config.yml` and run `/feathermap reload`. By doing so you agree to download Minecraft's files from Mojang (about 30 MB, once).
 
-The map of land that already exists is made little by little in the background. A place someone is looking at comes first.
+The map of land that already exists is made little by little in the background. Places someone is looking at come first. Later changes appear by themselves while the page is open.
 
-Anyone who can reach the port can see the map. Open the port only if that is what you want. Hidden worlds are not sent.
+**Anyone who can reach port 8190 can see the map.** Open it only if that is what you want. Worlds you do not want to show can be hidden in the settings.
 
-## Commands
+## Commands and permissions
 
 | Command | Permission | |
 |---|---|---|
@@ -154,6 +144,14 @@ if (map != null) {
 ```
 
 Nothing is saved, so add them each time your plugin is enabled. More in [docs/api.md](docs/api.md) (Japanese).
+
+## Requirements
+
+- Paper 1.21.8 or newer, or a fork such as Purpur. Tested on Paper 1.21.8, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1 (alpha).
+- Java 21 or newer (whatever your Paper version needs)
+- A free port for the page (8190 by default)
+- A browser with WebGL2
+- The page and the messages are in English and Japanese, in each reader's language
 
 ## Building
 
