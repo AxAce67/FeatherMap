@@ -113,7 +113,7 @@ async function loadFar(w, list) {
     buf = null;
   }
   if (w !== world) return;
-  const done = [];
+  const done = [], redo = new Set(); // redo: tiles beside new ones, whose edges were made without them
   if (buf) {
     const v = new DataView(buf);
     let p = 0;
@@ -125,15 +125,21 @@ async function loadFar(w, list) {
       if (len === 0) { postMessage({ type: 'farnone', world: w.id, tx, tz }); continue; }
       const bytes = await new Response(new Blob([new Uint8Array(buf, p, len)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
       p += len;
+      const changed = far.has(key(tx, tz));
       far.set(key(tx, tz), decodeFar(bytes));
+      for (const [x, z] of [[tx - 1, tz], [tx + 1, tz], [tx, tz - 1], [tx, tz + 1]]) {
+        const n = far.get(key(x, z));
+        if (n && (changed || n.open)) redo.add(key(x, z));
+      }
     }
   }
   // Build after the whole answer is in, so walls along shared edges see their neighbours.
-  for (const [tx, tz] of done) {
+  for (const [tx, tz] of done) redo.delete(key(tx, tz));
+  for (const [tx, tz, edge] of [...done, ...[...redo].map(k => [...k.split(',').map(Number), true])]) {
     const f = far.get(key(tx, tz));
     if (!f) continue;
     const mesh = buildFar(tx, tz, f);
-    postMessage({ type: 'farmesh', world: w.id, tx, tz, solid: mesh, base: f.base, yLo: f.base / 16, yHi: f.hi }, [mesh]);
+    postMessage({ type: 'farmesh', world: w.id, tx, tz, edge, solid: mesh, base: f.base, yLo: f.base / 16, yHi: f.hi }, [mesh]);
   }
   postMessage({ type: 'fardone', world: w.id, list, got: done });
 }
@@ -258,7 +264,8 @@ function buildFar(tx, tz, f) {
   // Walls go down to the land beside, which may lie far below this tile's own lowest spot.
   let low = f.lo * 16;
   for (let i = 0; i < FAR; i++) for (const [sx, sz] of [[-1, i], [FAR, i], [i, -1], [i, FAR]]) low = Math.min(low, farSurface(tx, tz, sx, sz) ?? low);
-  f.base = low - 128;
+  f.base = low - 256; // room for the walls that go on below the ground
+  f.open = false;     // whether a tile beside it is not here yet
   const m = new Mesh(f.base);
   const NONE = -32768;
   // A top made of the block's picture, stretched over the 2 by 2 blocks of a sample.
@@ -298,7 +305,17 @@ function buildFar(tx, tz, f) {
     }
     for (const [side, dx, dz] of sides) {
       let n = farSurface(tx, tz, sx + dx, sz + dz);
-      if (n === null) n = H - 64; // unknown: a short wall, hidden by the neighbour once it loads
+      if (n === null) { n = H - 64; f.open ||= !farAt(tx, tz, sx + dx, sz + dz); } // unknown: a short wall, until the neighbour is here
+      if (sx + dx < 0 || sx + dx >= FAR || sz + dz < 0 || sz + dz >= FAR) {
+        // The tile beside may be a near one, whose true heights differ a little from the samples here. So no sky
+        // shows between them: a wall that goes on below the ground, and one just behind the neighbour's own.
+        if (n > H) {
+          const nb = farAt(tx, tz, sx + dx, sz + dz), back = side ^ 1;
+          const x = X + dx, z = Z + dz, at = [x + dx * 32, H - 16, z + dz * 32];
+          quad(faceCorners(back, at, [at[0] + 32, n, at[2] + 32]), col(nb[0].water[nb[1]] !== NONE ? nb[0].wCol : nb[0].gCol, nb[1]), SHADE[back] * 0.8);
+        }
+        n = Math.min(n, H) - 128;
+      }
       if (n >= H) continue;
       quad(faceCorners(side, [X, n, Z], [X + 32, H, Z + 32]), rgb, SHADE[side] * (wet ? 0.9 : 0.8));
     }

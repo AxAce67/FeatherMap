@@ -19,6 +19,8 @@ A Minecraft server plugin (Paper / Purpur) that shows your worlds as a 3D map in
 The server sends only the blocks that can be seen from outside, and the browser builds the shapes. That keeps the
 server's work and the map files small.
 
+<img src=".github/images/en/day.jpg" width="100%" alt="A village by day, with markers">
+
 ## Features
 
 - **3D map**: turn, tilt and zoom, or look straight down in 2D. Far land is drawn in less detail, so you can see a long way.
@@ -33,6 +35,16 @@ server's work and the map files small.
 - The page and the messages are in English and Japanese, in each reader's language.
 
 Dark caves are not on the map.
+
+## Screenshots
+
+| The view from afar | At night, torches and lamps glow |
+| --- | --- |
+| <img src=".github/images/en/far.jpg" width="100%" alt="The view from afar"> | <img src=".github/images/en/night.jpg" width="100%" alt="At night, torches and lamps glow"> |
+
+| Measuring a distance | On a phone |
+| --- | --- |
+| <img src=".github/images/en/measure.jpg" width="100%" alt="Measuring a distance"> | <img src=".github/images/en/phone.jpg" width="240" alt="On a phone"> |
 
 ## Requirements
 

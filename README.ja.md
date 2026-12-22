@@ -18,6 +18,8 @@ Minecraft のワールドをブラウザで見られる、軽い 3D マップ
 Minecraft サーバー（Paper / Purpur）のワールドを、パソコンやスマホのブラウザで 3D マップとして見られるプラグインです。
 サーバーは外から見えるブロックだけを送り、形はブラウザが組み立てます。そのため、サーバーの負担も地図のファイルも小さく済みます。
 
+<img src=".github/images/ja/day.jpg" width="100%" alt="昼の村と目印">
+
 ## できること
 
 - **3D マップ**: 回す、傾ける、拡大する。真上から見る 2D にもできます。遠くは簡単に描くので、広く見渡せます。
@@ -32,6 +34,16 @@ Minecraft サーバー（Paper / Purpur）のワールドを、パソコンや�
 - ページもメッセージも日本語と英語があり、見る人の言語に合わせます。
 
 暗い洞窟は地図に出ません。
+
+## 画面
+
+| 遠くまで見渡したところ | 夜はたいまつやランプのまわりが光る |
+| --- | --- |
+| <img src=".github/images/ja/far.jpg" width="100%" alt="遠くまで見渡したところ"> | <img src=".github/images/ja/night.jpg" width="100%" alt="夜はたいまつやランプのまわりが光る"> |
+
+| 距離を測る | スマホの画面 |
+| --- | --- |
+| <img src=".github/images/ja/measure.jpg" width="100%" alt="距離を測る"> | <img src=".github/images/ja/phone.jpg" width="240" alt="スマホの画面"> |
 
 ## 動作環境
 

@@ -232,7 +232,8 @@ worker.onmessage = e => {
     free(f.solid);
     f.solid = m.type === 'farmesh' ? upload(m.solid) : null;
     if (m.type === 'farmesh') quadIndices(m.solid.byteLength / 48);
-    f.state = f.changed ? 'stale' : 'ready'; f.retry = 0; f.changed = false; f.base = m.base; f.yLo = m.yLo; f.yHi = m.yHi;
+    if (!m.edge) { f.state = f.changed ? 'stale' : 'ready'; f.retry = 0; f.changed = false; } // edge: only made again to fit a new neighbour
+    f.base = m.base; f.yLo = m.yLo; f.yHi = m.yHi;
     redraw();
     return;
   }
