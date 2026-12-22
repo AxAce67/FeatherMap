@@ -108,6 +108,19 @@ web:
   server-id: creative
 ```
 
+## Compared with BlueMap
+
+Making the whole map of the same world (2048×2048 blocks and its surroundings, 23,716 chunks), one thread each, on an Apple M5 Mac
+with Paper 1.21.8. Measured once each, on 22 December 2026, by the author of FeatherMap.
+
+| | FeatherMap 0.1.0 | BlueMap 5.16 |
+|---|---|---|
+| Time | about 3 min 40 s | about 17 min |
+| CPU time | about 310 s | about 1,620 s |
+| Map files | 11.6 MB | 345 MB |
+
+They do not do the same work: BlueMap also keeps caves, so you can walk through them on its map. Results differ by world and machine.
+
 ## For other plugins
 
 Your plugin can put its shops, warps or towns on the map. Add `softdepend: [FeatherMap]` to your `plugin.yml`:
