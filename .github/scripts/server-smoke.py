@@ -94,7 +94,7 @@ def main(server):
                                    cwd=folder, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, text=True)
         try:
             until("server started", 300, lambda: "Done (" in text())
-            until("page", 30, lambda: all(get(p)[0] == 200 for p in ("/", "/app.js", "/ui.js", "/worker.js", "/style.css")))
+            until("page", 30, lambda: all(get(p)[0] == 200 for p in ("/", "/app.js", "/controls.js", "/ui.js", "/worker.js", "/style.css")))
             status, body = get("/api/servers")
             world = json.loads(body)["servers"][0]["worlds"][0]
             x, _, z = (int(v) for v in world["spawn"])

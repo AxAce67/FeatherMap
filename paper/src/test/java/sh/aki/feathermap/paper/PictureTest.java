@@ -18,7 +18,7 @@ class PictureTest {
         stone.getRaster().setSample(3, 4, 0, 125);
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(stone, "png", png);
-        BufferedImage read = Assets.plain(ImageIO.read(new ByteArrayInputStream(png.toByteArray())));
+        BufferedImage read = Pictures.plain(ImageIO.read(new ByteArrayInputStream(png.toByteArray())));
         assertEquals(0xff7d7d7d, read.getRGB(3, 4));
     }
 }

@@ -2,7 +2,7 @@
 'use strict';
 
 const S = 32;
-const BOX = 0, CLEAR = 1, LEAVES = 2, PLANT = 3;
+const CLEAR = 1, LEAVES = 2, PLANT = 3;
 const UNKNOWN = -1; // below what the server sent: treated as solid ground
 const UP = 0, DOWN = 1, NORTH = 2, SOUTH = 3, EAST = 4, WEST = 5;
 const DIRS = [[0, 1, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0]];
@@ -100,7 +100,7 @@ function flush() {
 
 // ---- the far view: one height and block per 2×2 blocks, many tiles per request ----
 
-const FAR = 16, FSTEP = 2;
+const FAR = 16;
 const far = new Map(); // "tx,tz" -> { top: Int16Array, colour: Uint8Array (rgb per sample) }
 
 async function loadFar(w, list) {

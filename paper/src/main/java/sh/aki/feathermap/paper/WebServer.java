@@ -27,6 +27,7 @@ final class WebServer {
             "/", "index.html",
             "/index.html", "index.html",
             "/app.js", "app.js",
+            "/controls.js", "controls.js",
             "/ui.js", "ui.js",
             "/worker.js", "worker.js",
             "/material.js", "material.js",
