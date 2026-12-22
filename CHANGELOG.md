@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Versions follow
 
 ## Unreleased
 
+- Fixed: making tiles ahead of time stopped for good after an unexpected error
+- Fixed: a request that failed unexpectedly was left without an answer; visitors who never finish reading are cut off
+
 ## 0.1.0 - 2026-12-23
 
 First version.

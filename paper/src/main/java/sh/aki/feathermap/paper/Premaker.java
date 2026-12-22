@@ -95,7 +95,6 @@ final class Premaker {
     }
 
     private void scan() {
-        scanning = true;
         lastScan = System.currentTimeMillis();
         List<Place> places = new ArrayList<>();
         for (World w : shown.list()) {
@@ -105,34 +104,15 @@ final class Premaker {
             places.add(new Place(w.getName(), regionFolder(w),
                     w.getSpawnLocation().getBlockX() >> 5, w.getSpawnLocation().getBlockZ() >> 5, loaded));
         }
+        scanning = true;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             List<Job> jobs = new ArrayList<>();
-            for (Place p : places) {
-                List<Job> here = new ArrayList<>();
-                Path folder = p.folder();
-                Set<Long> land = generatedTiles(folder);
-                if (land == null) continue; // could not be read: nothing is known about this world
-                land.addAll(p.loaded());
-                tiles.landKnown(p.name(), land);
-                for (long t : land) {
-                    int tx = (int) (t >> 32), tz = (int) t;
-                    if (!tiles.made(p.name(), tx, tz)) here.add(new Job(p.name(), tx, tz));
-                }
-                // Around the explored land lie chunks that were only begun. One region file after another.
-                here.sort(Comparator.comparingInt((Job j) -> j.tx() >> 4).thenComparingInt(j -> j.tz() >> 4));
-                try (Regions regions = new Regions(folder)) {
-                    here.removeIf(j -> {
-                        if (p.loaded().contains(Tiles.at(j.tx(), j.tz())) || !regions.unfinished(j.tx(), j.tz())) return false;
-                        tiles.foundNothing(j.world(), j.tx(), j.tz());
-                        return true;
-                    });
-                } catch (IOException e) {
-                    plugin.getLogger().log(Level.FINE, "Could not close a region file in " + folder, e);
-                }
-                here.sort(Comparator.comparingLong(j -> (long) (j.tx() - p.spawnTx()) * (j.tx() - p.spawnTx())
-                        + (long) (j.tz() - p.spawnTz()) * (j.tz() - p.spawnTz())));
-                jobs.addAll(here);
+            try {
+                look(places, jobs);
+            } catch (RuntimeException e) {
+                plugin.getLogger().log(Level.WARNING, "Could not look for map tiles to make ahead of time", e);
             }
+            if (!plugin.isEnabled()) return;
             Bukkit.getScheduler().runTask(plugin, () -> {
                 scanning = false;
                 plan.clear();
@@ -141,6 +121,36 @@ final class Premaker {
                 if (!jobs.isEmpty()) plugin.getLogger().info("Making " + jobs.size() + " map tiles ahead of time, while nobody is waiting for one");
             });
         });
+    }
+
+    /** Adds the tiles still to be made in these worlds to {@code jobs}. */
+    private void look(List<Place> places, List<Job> jobs) {
+        for (Place p : places) {
+            List<Job> here = new ArrayList<>();
+            Path folder = p.folder();
+            Set<Long> land = generatedTiles(folder);
+            if (land == null) continue; // could not be read: nothing is known about this world
+            land.addAll(p.loaded());
+            tiles.landKnown(p.name(), land);
+            for (long t : land) {
+                int tx = (int) (t >> 32), tz = (int) t;
+                if (!tiles.made(p.name(), tx, tz)) here.add(new Job(p.name(), tx, tz));
+            }
+            // Around the explored land lie chunks that were only begun. One region file after another.
+            here.sort(Comparator.comparingInt((Job j) -> j.tx() >> 4).thenComparingInt(j -> j.tz() >> 4));
+            try (Regions regions = new Regions(folder)) {
+                here.removeIf(j -> {
+                    if (p.loaded().contains(Tiles.at(j.tx(), j.tz())) || !regions.unfinished(j.tx(), j.tz())) return false;
+                    tiles.foundNothing(j.world(), j.tx(), j.tz());
+                    return true;
+                });
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.FINE, "Could not close a region file in " + folder, e);
+            }
+            here.sort(Comparator.comparingLong(j -> (long) (j.tx() - p.spawnTx()) * (j.tx() - p.spawnTx())
+                    + (long) (j.tz() - p.spawnTz()) * (j.tz() - p.spawnTz())));
+            jobs.addAll(here);
+        }
     }
 
     /** Main thread. */

@@ -39,6 +39,8 @@ final class WebServer {
     private static final int MAX_THREADS = 64;
     /** Java's own setting for how many seconds a request may take to arrive; without it, forever. */
     private static final String REQUEST_TIME = "sun.net.httpserver.maxReqTime";
+    /** The same for the answer: a visitor who never finishes reading would hold a thread for good. */
+    private static final String ANSWER_TIME = "sun.net.httpserver.maxRspTime";
 
     private final HttpServer server;
     private final ExecutorService threads;
@@ -80,6 +82,7 @@ final class WebServer {
         pool.allowCoreThreadTimeOut(true);
         threads = pool;
         if (System.getProperty(REQUEST_TIME) == null) System.setProperty(REQUEST_TIME, "20");
+        if (System.getProperty(ANSWER_TIME) == null) System.setProperty(ANSWER_TIME, "180");
         server = HttpServer.create(new InetSocketAddress(bind, port), 64);
         server.setExecutor(threads);
         server.createContext("/", this::handle);
@@ -92,6 +95,16 @@ final class WebServer {
     }
 
     private void handle(HttpExchange ex) throws IOException {
+        try {
+            route(ex);
+        } catch (RuntimeException e) {
+            // Without an answer the visitor's connection would stay open for good.
+            log.log(Level.WARNING, "Web request failed: " + ex.getRequestURI(), e);
+            finish(ex, 500, null, null);
+        }
+    }
+
+    private void route(HttpExchange ex) throws IOException {
         String path = ex.getRequestURI().getPath();
         String raw = ex.getRequestURI().getRawPath(); // still encoded: a world's name may have a slash in it
         if (raw.startsWith("/api/far/") && isGet(ex)) {
