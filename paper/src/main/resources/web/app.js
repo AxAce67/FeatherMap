@@ -638,7 +638,6 @@ function pan(dx, dy) {
 function rotate(dx, dy) {
   cam.yaw -= dx * 0.006;
   cam.pitch = clampPitch(cam.pitch + dy * 0.006);
-  topButton();
 }
 function zoom(f) { cam.dist = Math.min(MAX_DIST, Math.max(6, cam.dist * f)); }
 function clampPitch(p) { return Math.min(Math.PI / 2 - 0.001, Math.max(0.12, p)); }
