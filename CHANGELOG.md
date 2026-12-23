@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Versions follow
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-24
+
 - Fixed: when a world was made anew under the same name (as resource worlds are), the map went on showing the old land
 - Fixed: on newer servers, unloading a world while its map was being made could leave those tiles without an answer until a restart
 - Fixed: `/feathermap reload` with a mistake in config.yml went back to the default settings, port included; now the map goes on with the settings it had, and the command says so
