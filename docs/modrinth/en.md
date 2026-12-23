@@ -1,22 +1,42 @@
-![A village by day](https://cdn.modrinth.com/data/zhLXXkSH/images/7474ef313efa48b9f6de30121f72d42434e2b7db.jpg)
-
 See your Minecraft world as a 3D map in the browser, on a computer or a phone. Nobody has to install anything to look at it.
 
 The server only sends the blocks that can be seen from outside, and the browser builds the shapes. That keeps the server's work and the map files small.
 
+## What the map looks like
+
+### See far
+
+![The view from afar](https://shelf.aki.sh/media/df3ae0a8692220a3cc10c900e62ca25b071d352d0af4d104e343d3618ee6db79)
+
+Turn the map, tilt it and zoom in, or switch to 2D and look straight down.
+
+### Day and night
+
+![Torches and lamps glow at night](https://shelf.aki.sh/media/90b24d9a98e9aa335af7551e04670c1ca2bbb90052e25e7a202e25e0e5f244fb)
+
+Day and night follow the time on your server, and torches and lamps glow at night.
+
+### The Nether and the End
+
+![The Nether, without its roof](https://shelf.aki.sh/media/4c5665e7db4bebbf4d500a42a6d45ee978b39cd2ed167080489d7cb33544d1bd)
+
+The Nether is shown without its roof.
+
+![The End](https://shelf.aki.sh/media/16d216ef9ca105664f46377634b695de08875a1a19983c10cbc31f58b8e62912)
+
+You can look at the End islands from the side and from below.
+
+### Search and measure
+
+![Measuring a distance](https://shelf.aki.sh/media/63c49e7dcbd6c589d5ec407d9f55a78d191dbabf061a54feac6a4d3e0919719c)
+
+Search for players, markers, areas and coordinates, and measure how many blocks lie between two places.
+
 ## Features
 
-![Torches and lamps glow at night](https://cdn.modrinth.com/data/zhLXXkSH/images/a79514811fbc591d5906aab781fca8f96d6c1f76.jpg)
-
-![The Nether, without its roof](https://cdn.modrinth.com/data/zhLXXkSH/images/581f02a108771b2a580eea6e108bb7184adf0b14.jpg)
-
-- Turn the map, tilt it and zoom in, or switch to 2D and look straight down
 - Stairs, fences, chests, signs and flowing water look as they do in the game. This needs textures from Mojang, which are only downloaded if you agree. Otherwise blocks have plain colours
-- Day and night follow the time on your server, and torches and lamps glow at night
-- The Nether is shown without its roof, and you can look at the End islands from the side and from below
 - See where players are, with their faces, and pick one to follow. Players can hide their own place with `/map hide`
 - Put markers on shops, stations and other places. The world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims are shown too
-- Search for players, markers, areas and coordinates, and measure how many blocks lie between two places
 - Switch between the maps of several servers on one page
 
 Caves are not on the map.
