@@ -65,7 +65,7 @@ The rest, with the permissions and settings, is in the [README](https://github.c
 
 ## Requirements
 
-- Paper or Purpur, 1.21.8 or newer
+- Paper or Purpur, 1.21.1 or newer
 - Java 21 or newer
 - A free port for the page (8190 by default)
 - To look at the map: a browser with WebGL2, which current browsers have

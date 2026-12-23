@@ -88,7 +88,7 @@ final class Kinds {
             int h = Math.min(16, snow.getLayers() * 2);
             return new Kind(name, state, rgb, Kind.BOX, h, h == 16, false);
         }
-        if (Tag.WOOL_CARPETS.isTagged(m) || m == Material.MOSS_CARPET || m == Material.PALE_MOSS_CARPET
+        if (Tag.WOOL_CARPETS.isTagged(m) || m == Material.MOSS_CARPET || name.endsWith("pale_moss_carpet") // not on every version
                 || m == Material.LILY_PAD || Tag.PRESSURE_PLATES.isTagged(m)) {
             return new Kind(name, state, rgb, Kind.BOX, 1, false, wet);
         }

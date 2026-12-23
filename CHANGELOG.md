@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Versions follow
 
 ## Unreleased
 
+- Works on Paper 1.21.1 to 1.21.7 too
+
 ## 0.1.2 - 2026-12-24
 
 - Fixed: when a world was made anew under the same name (as resource worlds are), the map went on showing the old land

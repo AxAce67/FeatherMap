@@ -7,7 +7,7 @@
 A light 3D map of your Minecraft world, in the browser
 
 [![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![Modrinth](https://img.shields.io/modrinth/dt/feathermap?logo=modrinth&label=Modrinth)](https://modrinth.com/plugin/feathermap) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
-![Minecraft](https://img.shields.io/badge/Minecraft-1.21.8%2B-62B47A) ![server](https://img.shields.io/badge/server-Paper%20%7C%20Purpur-1E88E5) ![Java](https://img.shields.io/badge/Java-21%2B-E76F00)
+![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1%2B-62B47A) ![server](https://img.shields.io/badge/server-Paper%20%7C%20Purpur-1E88E5) ![Java](https://img.shields.io/badge/Java-21%2B-E76F00)
 
 **English** | [日本語](README.ja.md)
 
@@ -147,7 +147,7 @@ Nothing is saved, so add them each time your plugin is enabled. More in [docs/ap
 
 ## Requirements
 
-- Paper 1.21.8 or newer, or a fork such as Purpur. Tested on Paper 1.21.8, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1 (alpha).
+- Paper 1.21.1 or newer, or a fork such as Purpur. Tested on Paper 1.21.1, 1.21.4, 1.21.8, 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1 (alpha).
 - Java 21 or newer (whatever your Paper version needs)
 - A free port for the page (8190 by default)
 - A browser with WebGL2
