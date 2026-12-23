@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Keeps the Modrinth page in step with new Paper releases. Used by .github/workflows/new-paper.yml.
 
-  new-paper.py check        prints the newest stable Paper version the latest release doesn't list yet (or nothing)
+  new-paper.py check [ver]  prints version= and stable= for the workflow: the newest stable Paper version the latest
+                            release doesn't list yet, or else a newer one still in development, or else nothing.
+                            With a version, that one.
   new-paper.py add <ver>    adds <ver> to the game versions of the latest release (its Paper/Purpur/Folia/Velocity files)
 
 Needs MODRINTH_PROJECT (slug or id); "add" also needs MODRINTH_TOKEN.
@@ -36,22 +38,28 @@ def latest_release():
     return [v for v in server if v["version_number"] == newest]
 
 
-def newest_stable_paper():
-    """The highest Paper version (not a pre-release or rc) whose latest build is on the STABLE channel."""
+def stable(version):
+    """Whether the latest build of a Paper version is on the STABLE channel (not ALPHA or BETA)."""
+    return get(f"https://fill.papermc.io/v3/projects/paper/versions/{version}/builds/latest")["channel"] == "STABLE"
+
+
+def newest_papers():
+    """The highest stable Paper version, and the highest of all (neither a pre-release or rc)."""
     groups = get("https://fill.papermc.io/v3/projects/paper")["versions"]
     candidates = sorted((v for vs in groups.values() for v in vs if v.replace(".", "").isdigit()), key=key, reverse=True)
-    for v in candidates[:4]:
-        if get(f"https://fill.papermc.io/v3/projects/paper/versions/{v}/builds/latest")["channel"] == "STABLE":
-            return v
-    return None
+    return next((v for v in candidates[:4] if stable(v)), None), candidates[0]
 
 
-def check():
-    paper = newest_stable_paper()
+def check(wanted=None):
+    found = wanted or to_try()
+    print(f"version={found or ''}")
+    print(f"stable={'true' if found and stable(found) else 'false'}")
+
+
+def to_try():
     listed = {g for v in latest_release() for g in v["game_versions"]}
     newest_listed = max((g for g in listed if g.replace(".", "").isdigit()), key=key)
-    if paper and paper not in listed and key(paper) > key(newest_listed):
-        print(paper)
+    return next((v for v in newest_papers() if v and key(v) > key(newest_listed)), None)
 
 
 def add(version):
@@ -69,8 +77,8 @@ def add(version):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["check"]:
-        check()
+    if len(sys.argv) in (2, 3) and sys.argv[1] == "check":
+        check(*sys.argv[2:])
     elif len(sys.argv) == 3 and sys.argv[1] == "add":
         add(sys.argv[2])
     else:

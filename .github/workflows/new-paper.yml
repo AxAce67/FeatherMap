@@ -2,14 +2,15 @@ name: New Paper
 
 # Every Monday: if Paper has a new stable version that the latest release on Modrinth doesn't list yet, start a
 # server of that version with the plugin. If it works, the version is added to the release on Modrinth; if not,
-# an issue is opened. Run it by hand with a version to try one now.
+# an issue is opened. With no new stable version, a newer one still in development (alpha or beta) is tried: that
+# never changes Modrinth, it only opens the issue. Run it by hand with a version to try one now.
 on:
   schedule:
     - cron: "23 3 * * 1"
   workflow_dispatch:
     inputs:
       version:
-        description: Paper version to try (empty for the newest stable one)
+        description: Paper version to try (empty for the newest one not listed yet)
         required: false
 
 permissions:
@@ -24,13 +25,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
+      stable: ${{ steps.check.outputs.stable }}
     steps:
       - uses: actions/checkout@v4
       - id: check
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
           WANTED: ${{ inputs.version }}
-        run: echo "version=${WANTED:-$(python3 .github/scripts/new-paper.py check)}" >> "$GITHUB_OUTPUT"
+        run: python3 .github/scripts/new-paper.py check ${WANTED:+"$WANTED"} >> "$GITHUB_OUTPUT"
 
   test:
     needs: check
@@ -59,6 +61,7 @@ jobs:
 
   publish:
     needs: [check, test]
+    if: needs.check.outputs.stable == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,10 +80,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PAPER: ${{ needs.check.outputs.version }}
+          STABLE: ${{ needs.check.outputs.stable }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Does not work on Paper $PAPER yet"
+          state=$([ "$STABLE" = true ] && echo "a stable version" || echo "still in development, so this may be on Paper's side")
           if [ -z "$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[].number')" ]; then
             gh issue create -R "$GITHUB_REPOSITORY" --title "$title" \
-              --body "The test on Paper $PAPER failed, so Modrinth still doesn't list it. Log: $RUN"
+              --body "The test on Paper $PAPER ($state) failed, so Modrinth still doesn't list it. Log: $RUN"
           fi
