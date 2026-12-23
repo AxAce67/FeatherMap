@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Versions follow
 
 ## Unreleased
 
+- Fixed: when a world was made anew under the same name (as resource worlds are), the map went on showing the old land
+- Fixed: on newer servers, unloading a world while its map was being made could leave those tiles without an answer until a restart
+- Fixed: `/feathermap reload` with a mistake in config.yml went back to the default settings, port included; now the map goes on with the settings it had, and the command says so
+- Fixed: after `/feathermap render`, pages already open went on showing the old tiles
+- Fixed: the edge of a tile was not made again when the land beside it was generated
+- Fixed: the link in `/map` opened as https when `web.address` had a port but no `http://`
+- Fixed: a link with a mistyped world name could keep the page from starting
+- Fixed: after changing worlds quickly, far land of the world before could stay at the edges
+
 ## 0.1.1 - 2026-12-23
 
 - Sends anonymous usage statistics to bStats; turn it off in `plugins/bStats/config.yml`

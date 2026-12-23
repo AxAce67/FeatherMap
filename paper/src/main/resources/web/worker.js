@@ -122,8 +122,9 @@ async function loadFar(w, list) {
       p += 12;
       if (len < 0) continue; // not ready: asked again later
       done.push([tx, tz]);
-      if (len === 0) { postMessage({ type: 'farnone', world: w.id, tx, tz }); continue; }
+      if (len === 0) { far.delete(key(tx, tz)); postMessage({ type: 'farnone', world: w.id, tx, tz }); continue; }
       const bytes = await new Response(new Blob([new Uint8Array(buf, p, len)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      if (w !== world) return; // another world was opened meanwhile
       p += len;
       const changed = far.has(key(tx, tz));
       far.set(key(tx, tz), decodeFar(bytes));

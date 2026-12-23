@@ -781,6 +781,7 @@ async function loadServers() {
   showServer(); showTime();
 }
 
+const decoded = text => { try { return decodeURIComponent(text); } catch { return text; } }; // a link cut off or typed wrong
 async function start() {
   if (!gl) { $('nogl').textContent = T.nogl; $('nogl').hidden = false; return; }
   setupGL();
@@ -800,7 +801,7 @@ async function start() {
   let s = servers.find(usable), w = s.worlds[0], at = null;
   const m = /^#(?:([\w-]+)\/)?([^:\/]+):(-?\d+),(-?\d+),(\d+),(-?\d+),(\d+)(?:@(-?\d+),(-?\d+),(-?\d+))?$/.exec(location.hash);
   if (m) {
-    const on = serverOf(m[1] ?? 'this'), found = usable(on) && on.worlds.find(x => x.name === decodeURIComponent(m[2]));
+    const on = serverOf(m[1] ?? 'this'), found = usable(on) && on.worlds.find(x => x.name === decoded(m[2]));
     if (found) {
       s = on; w = found;
       const r = d => +d * Math.PI / 180;

@@ -244,7 +244,7 @@ final class WebServer {
             }
         }
         out.append(']');
-        if (since > 0 && tiles.forgotten(since)) out.append(",\"missed\":true"); // the page looks at all of its tiles again
+        if (world != null && since > 0 && tiles.forgotten(world, since)) out.append(",\"missed\":true"); // the page looks at all of its tiles again
         json(ex, out.append('}').toString());
     }
 

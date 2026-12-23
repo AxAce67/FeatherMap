@@ -32,6 +32,7 @@ import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.event.world.WorldInitEvent;
 
 /** Marks tiles stale when their blocks change, so they are made again the next time someone looks. */
 final class Changes implements Listener {
@@ -184,6 +185,16 @@ final class Changes implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     void on(ChunkLoadEvent e) {
-        if (e.isNewChunk()) tiles.touch(e.getWorld(), e.getChunk().getX() << 4, e.getChunk().getZ() << 4);
+        if (!e.isNewChunk()) return;
+        // Both corners: one of them lies beside the next tile, whose edge changes too.
+        int x = e.getChunk().getX() << 4, z = e.getChunk().getZ() << 4;
+        tiles.touch(e.getWorld(), x, z);
+        tiles.touch(e.getWorld(), x + 15, z + 15);
+    }
+
+    /** Before any of its chunks, so that a new world under an old name does not keep the old one's tiles. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    void on(WorldInitEvent e) {
+        tiles.know(e.getWorld());
     }
 }

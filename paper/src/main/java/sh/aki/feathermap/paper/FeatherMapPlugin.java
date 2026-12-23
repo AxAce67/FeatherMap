@@ -1,5 +1,7 @@
 package sh.aki.feathermap.paper;
 
+import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.channels.FileLock;
 import java.nio.file.Files;
@@ -10,6 +12,7 @@ import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -45,6 +48,19 @@ public final class FeatherMapPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         stop();
+    }
+
+    /** Whether config.yml can be read; the reason goes to the log. */
+    boolean readable() {
+        try {
+            new YamlConfiguration().load(new File(getDataFolder(), "config.yml"));
+        } catch (FileNotFoundException e) {
+            return true; // made anew
+        } catch (IOException | InvalidConfigurationException e) {
+            getLogger().warning("config.yml: " + e.getMessage());
+            return false;
+        }
+        return true;
     }
 
     /** Reads config.yml again and starts everything anew; false if the page could not start. */

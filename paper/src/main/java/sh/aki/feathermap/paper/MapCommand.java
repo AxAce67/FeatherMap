@@ -76,7 +76,11 @@ final class MapCommand implements TabExecutor {
     /** The page's address: the one in the settings, or else the name this player used to join, with the page's port. */
     private String address(Player player) {
         String set = plugin.getConfig().getString("web.address", "").trim();
-        if (!set.isEmpty()) return set.endsWith("/") ? set : set + "/";
+        if (!set.isEmpty()) {
+            // "map.example.com" is https as a link; one with a port is most likely the page itself, which is http.
+            if (!set.matches("(?i)https?://.*")) set = (set.matches("[^/]*:\\d+(/.*)?") ? "http://" : "https://") + set;
+            return set.endsWith("/") ? set : set + "/";
+        }
         InetSocketAddress joined = player == null ? null : player.getVirtualHost();
         if (joined == null) return null;
         String host = joined.getHostString().replaceAll("\0.*|\\.$", "");
@@ -187,7 +191,7 @@ final class MapCommand implements TabExecutor {
     private void admin(CommandSender sender, String[] args) {
         switch (args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT)) {
             case "status" -> status(sender);
-            case "reload" -> Lang.send(sender, plugin.restart() ? "admin.reloaded" : "admin.reload-failed");
+            case "reload" -> Lang.send(sender, !plugin.readable() ? "admin.reload-broken" : plugin.restart() ? "admin.reloaded" : "admin.reload-failed");
             case "pause", "resume" -> {
                 if (plugin.premaker() == null) {
                     Lang.send(sender, "admin.ahead-off");

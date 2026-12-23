@@ -98,6 +98,7 @@ final class Premaker {
         lastScan = System.currentTimeMillis();
         List<Place> places = new ArrayList<>();
         for (World w : shown.list()) {
+            tiles.know(w);
             // Chunks in memory may not be in the region files yet.
             Set<Long> loaded = new HashSet<>();
             for (Chunk c : w.getLoadedChunks()) loaded.add(Tiles.at(c.getX() >> 1, c.getZ() >> 1));
