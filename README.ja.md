@@ -6,14 +6,14 @@
 
 Minecraft のワールドをブラウザで見られる、軽い 3D マップ
 
-[![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![Modrinth](https://img.shields.io/modrinth/dt/feathermap?logo=modrinth&label=Modrinth)](https://modrinth.com/plugin/feathermap) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
+[![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1%2B-62B47A) ![server](https://img.shields.io/badge/server-Paper%20%7C%20Purpur-1E88E5) ![Java](https://img.shields.io/badge/Java-21%2B-E76F00)
 
 [English](README.md) | **日本語**
 
 </div>
 
-ダウンロード: [Modrinth](https://modrinth.com/plugin/feathermap) · [CraftShelf](https://shelf.aki.sh/p/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
+ダウンロード: [CraftShelf](https://shelf.aki.sh/p/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
 
 Minecraft のワールドを、ブラウザで 3D の地図として見られます。パソコンでもスマホでも、見る人は何も入れずに開けます。
 

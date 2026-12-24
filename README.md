@@ -6,14 +6,14 @@
 
 A light 3D map of your Minecraft world, in the browser
 
-[![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![Modrinth](https://img.shields.io/modrinth/dt/feathermap?logo=modrinth&label=Modrinth)](https://modrinth.com/plugin/feathermap) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
+[![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1%2B-62B47A) ![server](https://img.shields.io/badge/server-Paper%20%7C%20Purpur-1E88E5) ![Java](https://img.shields.io/badge/Java-21%2B-E76F00)
 
 **English** | [日本語](README.ja.md)
 
 </div>
 
-Download: [Modrinth](https://modrinth.com/plugin/feathermap) · [CraftShelf](https://shelf.aki.sh/en/p/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
+Download: [CraftShelf](https://shelf.aki.sh/en/p/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
 
 See your Minecraft world as a 3D map in the browser, on a computer or a phone. Nobody has to install anything to look at it.
 
