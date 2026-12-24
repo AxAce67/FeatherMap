@@ -4,7 +4,7 @@
 
 # FeatherMap
 
-Minecraft のワールドをブラウザで見られる、軽い 3D マップ
+ワールドを軽い 3D マップにして、ブラウザに表示する（Minecraft プラグイン、Paper / Purpur）
 
 [![build](https://img.shields.io/github/actions/workflow/status/AxAce67/FeatherMap/ci.yml?branch=main&label=build)](https://github.com/AxAce67/FeatherMap/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/AxAce67/FeatherMap?include_prereleases&label=release)](https://github.com/AxAce67/FeatherMap/releases) [![license](https://img.shields.io/github/license/AxAce67/FeatherMap)](LICENSE)<br>
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1%2B-62B47A) ![server](https://img.shields.io/badge/server-Paper%20%7C%20Purpur-1E88E5) ![Java](https://img.shields.io/badge/Java-21%2B-E76F00)
