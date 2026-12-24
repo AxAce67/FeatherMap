@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.4 - 2026-12-24
 
 - New look for the chat: a mark shows at a glance whether something worked, help has one command per line, and commands and buttons can be clicked
 - `/map marker list` shows each marker's icon and has buttons to change or remove it
