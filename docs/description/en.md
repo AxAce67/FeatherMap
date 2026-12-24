@@ -16,11 +16,13 @@ Turn the map, tilt it and zoom in, or switch to 2D and look straight down.
 
 Day and night follow the time on your server, and torches and lamps glow at night.
 
-### The Nether and the End
+### The Nether
 
 ![The Nether, without its roof](https://shelf.aki.sh/media/4c5665e7db4bebbf4d500a42a6d45ee978b39cd2ed167080489d7cb33544d1bd)
 
 The Nether is shown without its roof.
+
+### The End
 
 ![The End](https://shelf.aki.sh/media/16d216ef9ca105664f46377634b695de08875a1a19983c10cbc31f58b8e62912)
 
@@ -34,12 +36,25 @@ Search for players, markers, areas and coordinates, and measure how many blocks 
 
 ## Features
 
-- Stairs, fences, chests, signs and flowing water look as they do in the game. This needs textures from Mojang, which are only downloaded if you agree. Otherwise blocks have plain colours
-- See where players are, with their faces, and pick one to follow. Players can hide their own place with `/map hide`
-- Put markers on shops, stations and other places. The world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims are shown too
-- Switch between the maps of several servers on one page
+### The look of the game
 
-Caves are not on the map.
+- Stairs, fences, chests, signs and flowing water have their real shapes
+- Block textures come from Mojang, only if you agree to the download. Otherwise blocks have plain colours
+- Caves are not on the map
+
+### Players
+
+- Faces show where players are. Pick one and the map follows
+- Players can hide their own place with `/map hide`
+
+### Markers and land
+
+- Put markers on shops, stations and other places
+- The world border, ChunkyBorder, WorldGuard regions and GriefPrevention claims are shown too
+
+### Several servers
+
+- Switch between the maps of several servers on one page
 
 ## Getting started
 
@@ -70,6 +85,9 @@ The rest, with the permissions and settings, is in the [README](https://github.c
 - A free port for the page (8190 by default)
 - To look at the map: a browser with WebGL2, which current browsers have
 - The page and the messages are in English and Japanese, in each reader's language
+
+### Connections to other sites
+
 - Sends anonymous usage statistics (server version, number of players and the like) to [bStats](https://bstats.org). To turn it off, set `enabled: false` in `plugins/bStats/config.yml`
 
 This is a beta. If something is wrong, please report it on [GitHub](https://github.com/AxAce67/FeatherMap/issues).
