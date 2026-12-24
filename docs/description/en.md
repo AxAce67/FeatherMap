@@ -78,6 +78,32 @@ The map of land that already exists is made little by little in the background. 
 
 The rest, with the permissions and settings, is in the [README](https://github.com/AxAce67/FeatherMap#readme).
 
+## Troubleshooting
+
+### The map page does not open
+
+Run `/feathermap status`. If it says the page is not running, another program is most likely using port 8190. Change `web.port` to a free number and run `/feathermap reload`.
+
+If the page is running but cannot be opened from outside, open port 8190 (TCP) in your firewall or your host's settings.
+
+### The `/map` link has the wrong address
+
+The link is made from the address the player used to join. If you use a proxy, or share the map at another address, write that address in `web.address`.
+
+### Blocks are shown in plain colours
+
+Block textures are off by default. Set `textures.accept-download` to `true` and run `/feathermap reload`. The textures are then downloaded from Mojang.
+
+### Some places are missing
+
+The map only shows land that already exists in the world. Places nobody has visited are not there. Right after installing, the map may still be in the making; `/feathermap status` shows how many tiles are left.
+
+Changes made with WorldEdit and similar tools may not show at once. `/feathermap render <world>` makes the map again.
+
+### A player is not on the map
+
+Spectators, invisible players and players hidden by another plugin are not shown. For players who used `/map hide`, only the position is hidden.
+
 ## Requirements
 
 - Paper or Purpur, 1.21.1 or newer
