@@ -116,8 +116,7 @@ final class MapCommand implements TabExecutor {
             }
             Lang.send(sender, "marker.list", pins.all().size());
             for (Pins.Pin p : pins.all()) {
-                Lang.send(sender, "marker.one", p.name(), p.world(), p.x(), p.y(), p.z(), Lang.get(sender, "marker.look")
-                        .clickEvent(ClickEvent.runCommand("/map marker look " + p.name())));
+                Lang.send(sender, "marker.one", p.name(), p.world(), p.x(), p.y(), p.z(), iconName(sender, p));
             }
         } else if (sub.equals("add") && !name.isEmpty()) {
             if (!(sender instanceof Player player)) Lang.send(sender, "error.player-only");
@@ -194,7 +193,7 @@ final class MapCommand implements TabExecutor {
             case "reload" -> Lang.send(sender, !plugin.readable() ? "admin.reload-broken" : plugin.restart() ? "admin.reloaded" : "admin.reload-failed");
             case "pause", "resume" -> {
                 if (plugin.premaker() == null) {
-                    Lang.send(sender, "admin.ahead-off");
+                    Lang.send(sender, "admin.no-ahead");
                     return;
                 }
                 boolean pause = args[0].equalsIgnoreCase("pause");
