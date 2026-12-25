@@ -44,8 +44,12 @@ jobs:
       matrix:
         include:
           - { server: "1.21.1", java: "21" }
+          - { server: "1.21.3", java: "21" }
           - { server: "1.21.4", java: "21" }
+          - { server: "1.21.5", java: "21" }
+          - { server: "1.21.6", java: "21" }
           - { server: "1.21.8", java: "21" }
+          - { server: "1.21.10", java: "21" }
           - { server: "1.21.11", java: "21" }
           - { server: "26.1.2", java: "25" }
           - { server: "26.2", java: "25" }
