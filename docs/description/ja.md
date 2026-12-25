@@ -115,6 +115,7 @@ WorldEdit などでの変更は、すぐには出ないことがあります。`
 ### 外部との通信
 
 - サーバーのバージョンや人数などの統計を、匿名で [bStats](https://bstats.org) に送ります。止めるには `plugins/bStats/config.yml` で `enabled: false` にします
+- 新しい版があるかを、1 日 2 回 [CraftShelf](https://shelf.aki.sh) に問い合わせます。送るのは、このプラグインと Minecraft のバージョンだけです。止めるには `config.yml` で `update-check: false` にします
 
 まだベータ版です。おかしなところがあれば、[GitHub](https://github.com/AxAce67/FeatherMap/issues) で教えてください。
 

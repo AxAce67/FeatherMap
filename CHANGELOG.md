@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Admins and the console are told when a new version is out, with a link to what changed. `update-check: false` turns that off
+
 ## 0.1.4 - 2026-12-24
 
 ### Added

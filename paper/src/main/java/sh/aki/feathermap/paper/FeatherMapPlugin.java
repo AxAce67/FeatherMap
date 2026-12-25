@@ -33,6 +33,7 @@ public final class FeatherMapPlugin extends JavaPlugin {
     private Others others;
     private FileLock lock;
     private boolean paused;
+    private Updates updates;
 
     @Override
     public void onEnable() {
@@ -41,6 +42,7 @@ public final class FeatherMapPlugin extends JavaPlugin {
         getCommand("map").setExecutor(command);
         getCommand("feathermap").setExecutor(command);
         getServer().getServicesManager().register(FeatherMapApi.class, given, this, ServicePriority.Normal);
+        updates = new Updates(this);
         start();
         new Metrics(this, 36204);
     }
@@ -75,6 +77,7 @@ public final class FeatherMapPlugin extends JavaPlugin {
     }
 
     private void start() {
+        updates.start();
         FileConfiguration c = getConfig();
         Path own = getDataFolder().toPath(), data = Settings.folder(c.getString("folders.data"), own, getLogger());
         Path tilesIn = tilesFolder(c.getString("folders.tiles"), data, own);

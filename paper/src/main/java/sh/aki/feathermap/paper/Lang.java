@@ -59,6 +59,7 @@ final class Lang {
      * goes into the chat box, with the second argument as what is shown.
      * <li>{@code <button:'/map hide':'Hide'>} and {@code <fill:'/map marker add ':'Add'>} do the same as buttons; a
      * third argument is shown when the pointer rests on them.
+     * <li>{@code <link:'https://...':'Label'>} is a button that opens a page; the address is shown on it.
      * </ul>
      * The console cannot click and may lack the marks, so it gets coloured text and the commands themselves.
      */
@@ -80,6 +81,14 @@ final class Lang {
         command(tags, player, "suggest", false, false, fillHint, args);
         command(tags, player, "button", true, true, runHint, args);
         command(tags, player, "fill", false, true, fillHint, args);
+        tags.resolver(TagResolver.resolver("link", (given, ctx) -> {
+            String url = fill(given.popOr("link needs an address").value(), args);
+            String label = given.hasNext() ? fill(given.pop().value(), args) : url;
+            return Tag.selfClosingInserting(player
+                    ? Component.text("[" + label + "]", NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))
+                            .hoverEvent(HoverEvent.showText(Component.text(url, NamedTextColor.GRAY)))
+                    : Component.text(url, NamedTextColor.YELLOW));
+        }));
         return MiniMessage.miniMessage().deserialize(template, tags.build());
     }
 

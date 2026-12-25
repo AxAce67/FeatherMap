@@ -153,6 +153,7 @@ Nothing is saved, so add them each time your plugin is enabled. More in [docs/ap
 - A browser with WebGL2
 - The page and the messages are in English and Japanese, in each reader's language
 - Sends anonymous usage statistics (server version, number of players and the like) to [bStats](https://bstats.org). To turn it off, set `enabled: false` in `plugins/bStats/config.yml`
+- Asks [CraftShelf](https://shelf.aki.sh) twice a day whether a new version is out. It sends only the versions of this plugin and of Minecraft. To turn it off, set `update-check: false` in `config.yml`
 
 ## Building
 

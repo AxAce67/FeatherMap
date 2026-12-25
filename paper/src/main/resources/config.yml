@@ -1,5 +1,9 @@
 # FeatherMap settings.
 
+# Tell admins and the console when a new version is out. Asks shelf.aki.sh, the author's site, twice a day; nothing is
+# downloaded.
+update-check: true
+
 web:
   # Address and port of the map page. Open http://<server>:<port>/ in a browser.
   bind: 0.0.0.0
