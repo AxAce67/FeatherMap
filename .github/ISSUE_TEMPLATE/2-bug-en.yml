@@ -1,0 +1,47 @@
+name: "Bug report (English)"
+description: "Tell us when something does not work"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Everyone can read what you write here. Remove passwords, tokens and IP addresses before you paste anything."
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happened?"
+      description: "Say what you expected as well. You can paste pictures."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to make it happen"
+      description: "As far as you know."
+      placeholder: "1. \n2. \n3. "
+  - type: input
+    id: version
+    attributes:
+      label: "FeatherMap version"
+      description: "`/version FeatherMap` shows it."
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: "Server software and version"
+      description: "`/version` shows it."
+      placeholder: "Paper 1.21.11"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: "Log"
+      description: "Paste the part of `logs/latest.log` around the error."
+      render: text
+  - type: textarea
+    id: plugins
+    attributes:
+      label: "Other plugins"
+      description: "`/plugins` shows them."

@@ -1,0 +1,47 @@
+name: "不具合の報告（日本語）"
+description: "うまく動かないときは、こちらから教えてください"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "ここに書いたことは、誰でも読めます。パスワード、トークン、IP アドレスは消してから貼ってください。"
+  - type: textarea
+    id: what
+    attributes:
+      label: "何が起きましたか"
+      description: "どうなるはずだと思ったかも書いてください。画像も貼れます。"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "起きるまでの手順"
+      description: "わかる範囲で構いません。"
+      placeholder: "1. \n2. \n3. "
+  - type: input
+    id: version
+    attributes:
+      label: "FeatherMap のバージョン"
+      description: "`/version FeatherMap` で出ます。"
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: "サーバーの種類とバージョン"
+      description: "`/version` で出ます。"
+      placeholder: "Paper 1.21.11"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: "ログ"
+      description: "`logs/latest.log` の、エラーが出ているあたりを貼ってください。"
+      render: text
+  - type: textarea
+    id: plugins
+    attributes:
+      label: "他に入れているプラグイン"
+      description: "`/plugins` で出ます。"
