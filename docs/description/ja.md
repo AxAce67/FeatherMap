@@ -12,7 +12,7 @@ Minecraft のワールドを、ブラウザで 3D の地図として見られま
 
 ### 昼と夜
 
-![夜はたいまつやランプのまわりが光る](https://shelf.aki.sh/media/90b24d9a98e9aa335af7551e04670c1ca2bbb90052e25e7a202e25e0e5f244fb)
+![夜はたいまつやランプの周りが光る](https://shelf.aki.sh/media/90b24d9a98e9aa335af7551e04670c1ca2bbb90052e25e7a202e25e0e5f244fb)
 
 サーバーの時刻に合わせて昼と夜が変わり、夜はたいまつやランプの周りが光ります。
 
