@@ -1,14 +1,12 @@
-See your Minecraft world as a 3D map in the browser, on a computer or a phone. Nobody has to install anything to look at it.
+Type `/map` in Minecraft and follow the link to see where you are on a 3D map. The link works on phones and computers, and anyone with access to the map can open it without installing a mod.
 
-The server only sends the blocks that can be seen from outside, and the browser builds the shapes. That keeps the server's work and the map files small.
+## Exploring the map
 
-## What the map looks like
+### Rotate and tilt the map
 
-### See far
+![Rotating the map around a house by the river](../images/rotate.gif)
 
-![The view from afar](https://shelf.aki.sh/media/df3ae0a8692220a3cc10c900e62ca25b071d352d0af4d104e343d3618ee6db79)
-
-Turn the map, tilt it and zoom in, or switch to 2D and look straight down.
+Hold the right mouse button and drag sideways to rotate the map or up and down to tilt it. On a phone, twist with two fingers to rotate. Select 2D to follow a road from above.
 
 ### Day and night
 
@@ -28,11 +26,15 @@ The Nether is shown without its roof.
 
 You can look at the End islands from the side and from below.
 
-### Search and measure
+### Measure a route through the village
 
-![Measuring a distance](https://shelf.aki.sh/media/63c49e7dcbd6c589d5ec407d9f55a78d191dbabf061a54feac6a4d3e0919719c)
+![Searching for Village and extending a 36-block segment to an 84-block route](../images/route-en.gif)
 
-Search for players, markers, areas and coordinates, and measure how many blocks lie between two places.
+Search for the marker named `Village`, click your starting block and choose “Measure”. Click a bend in the road, then your destination. The first leg is 36 blocks and the full route is 84 blocks.
+
+### Meet at the station
+
+Run `/map marker add Station` at the entrance to leave a marker there. To hide your own location, use `/map hide`. Your name stays in the player list.
 
 ## Features
 
@@ -62,7 +64,7 @@ Search for players, markers, areas and coordinates, and measure how many blocks 
 2. Type `/map` in the game and click the link, or open `http://<your server>:8190/` in a browser.
 3. For real block textures, set `textures.accept-download: true` in `plugins/FeatherMap/config.yml` and run `/feathermap reload`. By doing so you agree to download Minecraft's files from Mojang (about 30 MB, once).
 
-The map of land that already exists is made little by little in the background. Places someone is looking at come first. Later changes appear by themselves while the page is open.
+FeatherMap maps existing terrain in the background, starting with areas people are viewing. Keep the page open to see new changes as they happen.
 
 **Anyone who can reach port 8190 can see the map.** Open it only if that is what you want. Worlds you do not want to show can be hidden in the settings.
 

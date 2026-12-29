@@ -15,15 +15,13 @@ Shows your world as a light 3D map in the browser (Minecraft plugin, Paper / Pur
 
 Download: [CraftShelf](https://shelf.aki.sh/en/p/feathermap) · [GitHub Releases](https://github.com/AxAce67/FeatherMap/releases)
 
-See your Minecraft world as a 3D map in the browser, on a computer or a phone. Nobody has to install anything to look at it.
-
-The server only sends the blocks that can be seen from outside, and the browser builds the shapes. That keeps the server's work and the map files small.
+Type `/map` in Minecraft and follow the link to see where you are on a 3D map. The link works on phones and computers, and anyone with access to the map can open it without installing a mod.
 
 <img src=".github/images/en/day.jpg" width="100%" alt="A village by day, with markers">
 
 ## Features
 
-- Turn the map, tilt it and zoom in, or switch to 2D and look straight down
+- Right-drag to rotate or tilt the map and scroll to zoom. Use two fingers on a phone. Select 2D for a view from above
 - Stairs, fences, chests, signs and flowing water look as they do in the game. This needs textures from Mojang, which are only downloaded if you agree. Otherwise blocks have plain colours
 - Day and night follow the time on your server, and torches and lamps glow at night
 - The Nether is shown without its roof, and you can look at the End islands from the side and from below
@@ -32,7 +30,7 @@ The server only sends the blocks that can be seen from outside, and the browser 
 - Search for players, markers, areas and coordinates, and measure how many blocks lie between two places
 - Switch between the maps of several servers on one page
 
-Caves are not on the map.
+The server sends only the blocks visible from outside. Your browser builds the terrain from those blocks. Caves stay hidden.
 
 ## Screenshots
 
@@ -54,9 +52,30 @@ Caves are not on the map.
 2. Type `/map` in the game and click the link, or open `http://<your server>:8190/` in a browser.
 3. For real block textures, set `textures.accept-download: true` in `plugins/FeatherMap/config.yml` and run `/feathermap reload`. By doing so you agree to download Minecraft's files from Mojang (about 30 MB, once).
 
-The map of land that already exists is made little by little in the background. Places someone is looking at come first. Later changes appear by themselves while the page is open.
+FeatherMap maps existing terrain in the background, starting with areas people are viewing. Keep the page open to see new changes as they happen.
 
 **Anyone who can reach port 8190 can see the map.** Open it only if that is what you want. Worlds you do not want to show can be hidden in the settings.
+
+### Mark a meeting point
+
+Stand outside the station and run `/map marker add Station`. Choose a symbol and colour with `/map marker look Station`. Both commands require `feathermap.marker`.
+
+If buildings hide the approach, right-drag to rotate the map or switch to 2D for a view from above. Run `/map marker remove Station` when the group has arrived.
+
+![Turning the map around a riverside house](docs/images/rotate.gif)
+
+### Measure a route through the village
+
+Search for the marker named `Village`, click your starting block and choose “Measure”. Click a bend in the road, then your destination. The first leg is 36 blocks and the full route is 84 blocks.
+
+To try this on your map, stand in the village and run `/map marker add Village`. For a straight line, click the destination without adding a bend.
+
+<details>
+<summary>Watch · Measure a route through the village</summary>
+
+![Searching for Village and extending a 36-block segment to an 84-block route](docs/images/route-en.gif)
+
+</details>
 
 ## Commands and permissions
 
