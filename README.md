@@ -62,7 +62,7 @@ Stand outside the station and run `/map marker add Station`. Choose a symbol and
 
 If buildings hide the approach, right-drag to rotate the map or switch to 2D for a view from above. Run `/map marker remove Station` when the group has arrived.
 
-![Turning the map around a riverside house](docs/images/rotate.gif)
+![Rotating the map to see the village from across the hill](docs/images/rotate-en.gif)
 
 ### Measure a route through the village
 

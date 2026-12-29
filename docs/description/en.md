@@ -4,25 +4,25 @@ Type `/map` in Minecraft and follow the link to see where you are on a 3D map. T
 
 ### Rotate and tilt the map
 
-![Rotating the map around a house by the river](../images/rotate.gif)
+![Rotating the map to see the village from across the hill](../images/rotate-en.gif)
 
 Hold the right mouse button and drag sideways to rotate the map or up and down to tilt it. On a phone, twist with two fingers to rotate. Select 2D to follow a road from above.
 
 ### Day and night
 
-![Torches and lamps glow at night](https://shelf.aki.sh/media/90b24d9a98e9aa335af7551e04670c1ca2bbb90052e25e7a202e25e0e5f244fb)
+![Torches and lamps glow at night](../images/night-en.webp)
 
 Day and night follow the time on your server, and torches and lamps glow at night.
 
 ### The Nether
 
-![The Nether, without its roof](https://shelf.aki.sh/media/4c5665e7db4bebbf4d500a42a6d45ee978b39cd2ed167080489d7cb33544d1bd)
+![The Nether, without its roof](../images/nether-en.webp)
 
 The Nether is shown without its roof.
 
 ### The End
 
-![The End](https://shelf.aki.sh/media/16d216ef9ca105664f46377634b695de08875a1a19983c10cbc31f58b8e62912)
+![The End](../images/end-en.webp)
 
 You can look at the End islands from the side and from below.
 
