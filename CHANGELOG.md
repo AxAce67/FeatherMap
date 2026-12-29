@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.1 - 2026-12-30
+
+### Fixed
+
+- Two renders of the same map tile could interfere when saving it
+- Tiles from the previous world could appear after a reset, and the overview could fall behind the detailed map
+
 ## 0.2.0 - 2026-12-25
 
 ### Added
