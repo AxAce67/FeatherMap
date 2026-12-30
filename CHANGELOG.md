@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.2 - 2026-12-30
+
+### Fixed
+
+- Included the bStats license in the plugin jar
+
 ## 0.2.1 - 2026-12-30
 
 ### Fixed

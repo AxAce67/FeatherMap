@@ -23,7 +23,7 @@ body:
     attributes:
       label: "FeatherMap のバージョン"
       description: "`/version FeatherMap` で出ます。"
-      placeholder: "0.2.1"
+      placeholder: "0.2.2"
     validations:
       required: true
   - type: input
