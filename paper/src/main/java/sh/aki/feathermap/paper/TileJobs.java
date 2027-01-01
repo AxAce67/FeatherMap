@@ -23,6 +23,11 @@ final class TileJobs<T> {
         this.kind = kind;
     }
 
+    /** Clearing stale and installing the in-flight job are a single state change. */
+    synchronized boolean cacheable(String key) {
+        return !running.containsKey(key) && !stale.contains(key);
+    }
+
     synchronized int size() {
         return running.size();
     }

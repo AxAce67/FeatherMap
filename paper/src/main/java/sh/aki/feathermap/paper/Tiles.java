@@ -190,17 +190,22 @@ final class Tiles {
 
     /** Whether open pages have to look at everything again: changes since then (ms) may have been forgotten, or all is made anew. */
     boolean forgotten(String world, long since) {
-        return since < Math.max(Math.max(started, redoBefore.getOrDefault(world, 0L)), System.currentTimeMillis() - CHANGES_MS);
+        return since > System.currentTimeMillis() || since <= Math.max(Math.max(started, redoBefore.getOrDefault(world, 0L)), System.currentTimeMillis() - CHANGES_MS);
     }
 
-    /** Tiles of this world whose blocks changed after {@code since} (ms), as [x, z] pairs, for open pages. */
+    // Repeating a boundary tile is harmless. A block may change after a poll in the very same millisecond.
+    static boolean inWindow(long change, long since) {
+        return change >= since;
+    }
+
+    /** Tiles of this world whose blocks changed at or after {@code since} (ms), as [x, z] pairs, for open pages. */
     List<int[]> changedSince(String world, long since) {
         long now = System.currentTimeMillis();
         changes.values().removeIf(t -> t < now - CHANGES_MS);
         List<int[]> out = new ArrayList<>();
         String prefix = world + "/";
         for (var e : changes.entrySet()) {
-            if (e.getValue() <= since || !e.getKey().startsWith(prefix)) continue;
+            if (!inWindow(e.getValue(), since) || !e.getKey().startsWith(prefix)) continue;
             String[] p = e.getKey().substring(prefix.length()).split("/");
             if (p.length != 2) continue; // a world whose name starts with this one's and a slash
             out.add(new int[] {Integer.parseInt(p[0]), Integer.parseInt(p[1])});
@@ -213,7 +218,7 @@ final class Tiles {
         long generation = generation(world);
         String key = key(world.getName(), tx, tz);
         Path file = root.resolve(world.getName()).resolve(tx + "_" + tz + ".bin");
-        if (!stale.contains(key) && fresh(world.getName(), file, true)) return CompletableFuture.completedFuture(stored(file));
+        if (making.cacheable(key) && fresh(world.getName(), file, true)) return CompletableFuture.completedFuture(stored(file));
         if (empty(key, world.getName(), tx, tz)) return CompletableFuture.completedFuture(null);
         return making.start(key, () -> copyChunks(world, tx, tz, true, generation).thenApplyAsync(snaps -> {
             if (snaps == null) return null;
@@ -247,7 +252,7 @@ final class Tiles {
     boolean made(String world, int tx, int tz) {
         String key = key(world, tx, tz);
         if (nothing.contains(key)) return true;
-        return !stale.contains(key) && fresh(world, root.resolve(world).resolve(tx + "_" + tz + ".bin"), false);
+        return making.cacheable(key) && fresh(world, root.resolve(world).resolve(tx + "_" + tz + ".bin"), false);
     }
 
     /** Told that no chunk here is finished, as read from the world's files. */
@@ -272,7 +277,7 @@ final class Tiles {
         long generation = generation(world);
         String key = key(world.getName(), tx, tz);
         Path file = farFile(world, tx, tz);
-        if (!staleFar.contains(key) && fresh(world.getName(), file, true)) return CompletableFuture.completedFuture(stored(file));
+        if (makingFar.cacheable(key) && fresh(world.getName(), file, true)) return CompletableFuture.completedFuture(stored(file));
         if (empty(key, world.getName(), tx, tz)) return CompletableFuture.completedFuture(null);
         return makingFar.start(key, () -> copyChunks(world, tx, tz, false, generation).thenApplyAsync(snaps -> {
             if (snaps == null) return null;
